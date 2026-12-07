@@ -1,0 +1,229 @@
+import crypto from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { ScaffoldAsset, TargetId, ThemeName } from '../adapters/types.js';
+
+export interface HydrateOptions {
+  target: TargetId;
+  outDir: string;
+  theme: ThemeName;
+  seedSql: string;
+  assets?: ScaffoldAsset[];
+  icalUrl?: string;
+  templatesRoot?: string;
+}
+
+export interface HydrateResult {
+  outDir: string;
+  adminToken: string;
+  databaseName: string;
+  filesWritten: string[];
+}
+
+export function generateAdminToken(): string {
+  // 24 random bytes -> 32 URL-safe base64url chars
+  return crypto.randomBytes(24).toString('base64url').slice(0, 32);
+}
+
+export function resolveTemplatesRoot(override?: string): string {
+  if (override) {
+    return path.resolve(override);
+  }
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path.resolve(here, '../../templates'),
+    path.resolve(here, '../../../templates'),
+    path.resolve(here, '../../../../templates'),
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(path.join(candidate, '_shared'))) {
+      return candidate;
+    }
+  }
+  throw new Error(
+    `Could not locate templates/_shared directory. Searched: ${candidates.join(', ')}`,
+  );
+}
+
+export function buildWranglerToml(
+  target: TargetId,
+  databaseName: string,
+  theme: ThemeName = 'midnight-dark',
+): string {
+  const mainEntry = 'src/index.tsx';
+  const lines = [
+    `name = "ihatesaas-${target}"`,
+    `main = "${mainEntry}"`,
+    `compatibility_date = "2025-02-01"`,
+    `compatibility_flags = ["nodejs_compat"]`,
+    '',
+    '[vars]',
+    `THEME = "${theme}"`,
+    '',
+    '[[d1_databases]]',
+    'binding = "DB"',
+    `database_name = "${databaseName}"`,
+    'database_id = "REPLACE_WITH_D1_DATABASE_ID"',
+    'migrations_dir = "migrations"',
+  ];
+
+  if (target === 'linktree') {
+    lines.push(
+      '',
+      '[assets]',
+      'directory = "./public"',
+      'binding = "ASSETS"',
+    );
+  }
+
+  if (target === 'uptimerobot') {
+    lines.push('', '[triggers]', 'crons = ["* * * * *"]');
+  }
+
+  return lines.join('\n') + '\n';
+}
+
+export function buildTemplateGitignore(): string {
+  return [
+    'node_modules/',
+    '.wrangler/',
+    '.dev.vars',
+    '.env',
+    '.env.*',
+    'dist/',
+    '.DS_Store',
+  ].join('\n') + '\n';
+}
+
+export function buildDevVars(adminToken: string, icalUrl?: string): string {
+  const lines = [`ADMIN_TOKEN=${adminToken}`];
+  if (icalUrl && icalUrl.trim().length > 0) {
+    lines.push(`ICAL_URL=${icalUrl.trim()}`);
+  }
+  return lines.join('\n') + '\n';
+}
+
+function resolveSafeChildPath(rootDir: string, relativePath: string): string {
+  const resolvedRoot = path.resolve(rootDir);
+  const resolvedTarget = path.resolve(resolvedRoot, relativePath);
+  if (
+    resolvedTarget !== resolvedRoot &&
+    !resolvedTarget.startsWith(resolvedRoot + path.sep)
+  ) {
+    throw new Error(`Unsafe asset path outside output directory: ${relativePath}`);
+  }
+  return resolvedTarget;
+}
+
+async function rewriteSharedImports(
+  srcDir: string,
+  sharedTargetDir: string,
+): Promise<void> {
+  if (!existsSync(srcDir)) return;
+  const entries = await readdir(srcDir, { withFileTypes: true });
+  for (const entry of entries) {
+    const fullPath = path.join(srcDir, entry.name);
+    if (entry.isDirectory()) {
+      await rewriteSharedImports(fullPath, sharedTargetDir);
+    } else if (/\.(ts|tsx|js|jsx)$/.test(entry.name)) {
+      const content = await readFile(fullPath, 'utf8');
+      const relShared = path
+        .relative(path.dirname(fullPath), sharedTargetDir)
+        .split(path.sep)
+        .join('/');
+      const updated = content.replace(
+        /(['"])(?:\.\.\/)+_shared\//g,
+        `$1${relShared}/`,
+      );
+      if (updated !== content) {
+        await writeFile(fullPath, updated, 'utf8');
+      }
+    }
+  }
+}
+
+export async function hydrateProject(options: HydrateOptions): Promise<HydrateResult> {
+  const templatesRoot = resolveTemplatesRoot(options.templatesRoot);
+  const templateDir = path.join(templatesRoot, options.target);
+  const sharedDir = path.join(templatesRoot, '_shared');
+  const outDir = path.resolve(options.outDir);
+  const databaseName = `ihatesaas-${options.target}`;
+
+  if (!existsSync(sharedDir)) {
+    throw new Error(`Shared template directory missing: ${sharedDir}`);
+  }
+  if (!existsSync(templateDir)) {
+    throw new Error(
+      `Template for "${options.target}" not found at ${templateDir}.`,
+    );
+  }
+
+  await mkdir(outDir, { recursive: true });
+  await cp(templateDir, outDir, {
+    recursive: true,
+    force: true,
+    filter: (src) =>
+      !src.endsWith(`${path.sep}node_modules`) &&
+      !src.endsWith(`${path.sep}.wrangler`),
+  });
+  const outSharedDir = path.join(outDir, '_shared');
+  await cp(sharedDir, outSharedDir, {
+    recursive: true,
+    force: true,
+  });
+  await rewriteSharedImports(path.join(outDir, 'src'), outSharedDir);
+
+  const migrationsDir = path.join(outDir, 'migrations');
+  await mkdir(migrationsDir, { recursive: true });
+
+  const seedPath = path.join(migrationsDir, '0002_seed.sql');
+  await writeFile(seedPath, options.seedSql.trimEnd() + '\n', 'utf8');
+
+  const wranglerPath = path.join(outDir, 'wrangler.toml');
+  if (!existsSync(wranglerPath)) {
+    await writeFile(
+      wranglerPath,
+      buildWranglerToml(options.target, databaseName, options.theme),
+      'utf8',
+    );
+  }
+
+  const gitignorePath = path.join(outDir, '.gitignore');
+  await writeFile(gitignorePath, buildTemplateGitignore(), 'utf8');
+
+  const devVarsPath = path.join(outDir, '.dev.vars');
+  let adminToken = generateAdminToken();
+  if (existsSync(devVarsPath)) {
+    const existing = await readFile(devVarsPath, 'utf8');
+    const match = existing.match(/^ADMIN_TOKEN=(.+)$/m);
+    if (match?.[1]?.trim()) {
+      adminToken = match[1].trim();
+    }
+  }
+  await writeFile(devVarsPath, buildDevVars(adminToken, options.icalUrl), 'utf8');
+
+  const filesWritten = [
+    'migrations/0002_seed.sql',
+    'wrangler.toml',
+    '.gitignore',
+    '.dev.vars',
+  ];
+
+  if (options.assets && options.assets.length > 0) {
+    for (const asset of options.assets) {
+      const targetPath = resolveSafeChildPath(outDir, asset.relativePath);
+      await mkdir(path.dirname(targetPath), { recursive: true });
+      await writeFile(targetPath, asset.content);
+      filesWritten.push(asset.relativePath);
+    }
+  }
+
+  return {
+    outDir,
+    adminToken,
+    databaseName,
+    filesWritten,
+  };
+}

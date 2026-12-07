@@ -1,0 +1,127 @@
+import path from 'node:path';
+import { cancel, intro, outro } from '@clack/prompts';
+import pc from 'picocolors';
+import { bitlyAdapter } from '../adapters/bitly.js';
+import { calendlyAdapter, type CalendlyData } from '../adapters/calendly.js';
+import { linktreeAdapter } from '../adapters/linktree.js';
+import {
+  isTargetId,
+  isThemeName,
+  TARGET_IDS,
+  TARGETS,
+  THEME_NAMES,
+  type EscapeAdapter,
+  type TargetId,
+  type ThemeName,
+} from '../adapters/types.js';
+import { typeformAdapter } from '../adapters/typeform.js';
+import { uptimerobotAdapter } from '../adapters/uptimerobot.js';
+import { AdapterUserCancelledError } from '../adapters/utils.js';
+import { hydrateProject } from '../scaffold/hydrate.js';
+
+export interface EscapeCommandOptions {
+  out?: string;
+  theme?: string;
+  csv?: string;
+  file?: string;
+  demo?: boolean;
+}
+
+const ADAPTER_REGISTRY: Record<TargetId, EscapeAdapter<any>> = {
+  linktree: linktreeAdapter,
+  typeform: typeformAdapter,
+  bitly: bitlyAdapter,
+  uptimerobot: uptimerobotAdapter,
+  calendly: calendlyAdapter,
+};
+
+export function getAdapter(target: TargetId): EscapeAdapter<any> {
+  return ADAPTER_REGISTRY[target];
+}
+
+export async function runEscapeCommand(
+  rawTarget: string,
+  options: EscapeCommandOptions = {},
+): Promise<void> {
+  if (!isTargetId(rawTarget)) {
+    throw new Error(
+      `Unknown target "${rawTarget}". Supported targets: ${TARGET_IDS.join(', ')}.`,
+    );
+  }
+
+  const theme: ThemeName = options.theme
+    ? isThemeName(options.theme)
+      ? options.theme
+      : (() => {
+          throw new Error(
+            `Unknown theme "${options.theme}". Supported themes: ${THEME_NAMES.join(', ')}.`,
+          );
+        })()
+    : 'midnight-dark';
+
+  const adapter = getAdapter(rawTarget);
+  const meta = TARGETS[rawTarget];
+  const outDir = path.resolve(options.out ?? `./ihatesaas-${rawTarget}`);
+  const filePath = options.csv ?? options.file;
+  const warnings: string[] = [];
+  const infos: string[] = [];
+
+  intro(
+    `${pc.bold(pc.green('ihatesaas'))} ${pc.dim('→')} Escaping ${pc.bold(meta.displayName)} (${meta.typicalPriceRange} → $0/mo)`,
+  );
+
+  let data: unknown;
+  try {
+    data = await adapter.extract({
+      demo: Boolean(options.demo),
+      filePath,
+      theme,
+      outDir,
+      onWarn: (msg) => warnings.push(msg),
+      onInfo: (msg) => infos.push(msg),
+    });
+  } catch (err) {
+    if (err instanceof AdapterUserCancelledError) {
+      cancel('Escape cancelled.');
+      return;
+    }
+    throw err;
+  }
+
+  for (const w of warnings) {
+    console.log(pc.yellow(`! ${w}`));
+  }
+  for (const info of infos) {
+    console.log(pc.dim(`  ${info}`));
+  }
+
+  const seedSql = adapter.toSeedSql(data);
+  const assets = adapter.getAssets ? adapter.getAssets(data) : undefined;
+  const icalUrl =
+    rawTarget === 'calendly' ? (data as CalendlyData).icalUrl : undefined;
+
+  const result = await hydrateProject({
+    target: rawTarget,
+    outDir,
+    theme,
+    seedSql,
+    assets,
+    icalUrl,
+  });
+
+  const summary = adapter.summarize
+    ? adapter.summarize(data)
+    : `Scaffolded ${adapter.displayName} replacement`;
+
+  console.log('');
+  console.log(pc.green(`✓ ${summary}`));
+  console.log(pc.dim(`  Directory: ${result.outDir}`));
+  console.log('');
+  const relDir = path.relative(process.cwd(), result.outDir);
+  const cdTarget =
+    !relDir ? '.' : relDir.startsWith('..') ? result.outDir : relDir;
+  console.log(pc.bold('Next steps:'));
+  console.log(`  ${pc.cyan(`cd ${cdTarget} && npx ihatesaas dev`)}`);
+  console.log(`  ${pc.cyan('npx ihatesaas deploy')}`);
+  outro('Zero AI dependencies. 100% yours.');
+}
