@@ -1,0 +1,23 @@
+{
+  "links": [
+    {
+      "id": "bit.ly/3abcXYZ",
+      "long_url": "https://example.com/launch?utm_source=bitly",
+      "title": "Launch Post",
+      "created_at": "2026-10-01T12:00:00+0000",
+      "custom_bitlinks": ["go.example.com/launch"]
+    },
+    {
+      "id": "bit.ly/admin",
+      "long_url": "https://example.com/dashboard",
+      "title": "Admin Collision Test",
+      "created_at": "2026-10-02T12:00:00+0000"
+    },
+    {
+      "id": "bit.ly/bad",
+      "long_url": "javascript:alert(1)",
+      "title": "Unsafe URL"
+    }
+  ],
+  "pagination": { "next": "" }
+}

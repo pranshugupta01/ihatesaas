@@ -1,0 +1,8 @@
+{
+  "resource": {
+    "uri": "https://api.calendly.com/users/USR_1",
+    "name": "Elena Vance",
+    "slug": "elena-vance",
+    "timezone": "America/Los_Angeles"
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "id": "tf_form_1",
+  "title": "Customer Discovery",
+  "welcome_screens": [
+    {
+      "title": "Welcome!",
+      "properties": { "description": "Tell us about your workflow." }
+    }
+  ],
+  "fields": [
+    {
+      "id": "fld_1",
+      "ref": "name",
+      "type": "short_text",
+      "title": "What's your name?",
+      "validations": { "required": true }
+    },
+    {
+      "id": "fld_2",
+      "ref": "email",
+      "type": "email",
+      "title": "Work email?",
+      "validations": { "required": true }
+    },
+    {
+      "id": "fld_3",
+      "ref": "plan",
+      "type": "multiple_choice",
+      "title": "Which tool costs the most?",
+      "validations": { "required": false },
+      "properties": {
+        "choices": [
+          { "label": "Typeform" },
+          { "label": "Calendly" }
+        ]
+      }
+    },
+    {
+      "id": "fld_4",
+      "ref": "exotic",
+      "type": "payment",
+      "title": "Legacy payment field",
+      "validations": { "required": false }
+    }
+  ]
+}

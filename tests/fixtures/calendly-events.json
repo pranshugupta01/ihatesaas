@@ -1,0 +1,12 @@
+{
+  "collection": [
+    {
+      "uri": "https://api.calendly.com/scheduled_events/EVT_900",
+      "name": "30 Minute Meeting",
+      "start_time": "2026-12-20T18:00:00.000000Z",
+      "end_time": "2026-12-20T18:30:00.000000Z",
+      "event_type": "https://api.calendly.com/event_types/ET_1",
+      "status": "active"
+    }
+  ]
+}

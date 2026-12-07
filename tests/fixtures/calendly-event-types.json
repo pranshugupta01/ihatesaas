@@ -1,0 +1,13 @@
+{
+  "collection": [
+    {
+      "uri": "https://api.calendly.com/event_types/ET_1",
+      "name": "30 Minute Meeting",
+      "slug": "30min",
+      "duration": 30,
+      "description_plain": "Let's chat about your project.",
+      "active": true,
+      "locations": [{ "kind": "custom", "location": "https://meet.jit.si/elena-30" }]
+    }
+  ]
+}

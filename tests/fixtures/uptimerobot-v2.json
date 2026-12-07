@@ -1,0 +1,8 @@
+{
+  "stat": "ok",
+  "monitors": [
+    { "friendly_name": "Main Site", "url": "https://example.com", "type": 1, "keyword_value": "" },
+    { "friendly_name": "API Health", "url": "https://api.example.com/health", "type": 2, "keyword_value": "ok" },
+    { "friendly_name": "SSH Port", "url": "192.0.2.1", "type": 4, "keyword_value": "" }
+  ]
+}

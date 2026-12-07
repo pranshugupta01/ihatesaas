@@ -1,0 +1,14 @@
+{
+  "items": [
+    {
+      "response_id": "resp_101",
+      "token": "tok_101",
+      "submitted_at": "2026-11-20T14:30:00Z",
+      "answers": [
+        { "type": "text", "field": { "id": "fld_1" }, "text": "Priya O'Connor" },
+        { "type": "email", "field": { "id": "fld_2" }, "email": "priya@example.com" },
+        { "type": "choice", "field": { "id": "fld_3" }, "choice": { "label": "Typeform" } }
+      ]
+    }
+  ]
+}
