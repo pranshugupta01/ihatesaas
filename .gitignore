@@ -1,0 +1,30 @@
+# Dependencies & build artifacts
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/
+
+# Local runtime & Wrangler / SQLite state
+.wrangler/
+.dev.vars
+.env
+.env.*
+*.sqlite
+*.db
+*.log
+tmp/
+ihatesaas-*/
+
+# Agent tooling & skills (not needed for production)
+.agents/
+skills-lock.json
+.gravitas/
+.gemini/
+.claude/
+.cursor/
+design-system/
+.playwright-mcp/
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
