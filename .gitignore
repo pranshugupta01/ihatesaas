@@ -3,6 +3,9 @@ node_modules/
 dist/
 *.tsbuildinfo
 coverage/
+packages/cli/templates/
+packages/cli/README.md
+*.tgz
 
 # Local runtime & Wrangler / SQLite state
 .wrangler/

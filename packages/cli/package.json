@@ -2,16 +2,38 @@
   "name": "ihatesaas",
   "version": "0.1.0",
   "description": "Escape paid SaaS subscriptions by migrating your data into self-hosted Cloudflare Workers + D1 micro-apps.",
+  "license": "MIT",
+  "keywords": [
+    "saas",
+    "self-hosted",
+    "cloudflare-workers",
+    "d1",
+    "hono",
+    "cli"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/pranshugupta01/ihatesaas.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://github.com/pranshugupta01/ihatesaas#readme",
   "type": "module",
   "bin": {
     "ihatesaas": "./dist/bin.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "templates",
+    "README.md"
   ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prepack": "npm run build && node scripts/prepare-pack.mjs",
+    "postpack": "node scripts/clean-pack.mjs"
   },
   "dependencies": {
     "@clack/prompts": "^0.10.0",
