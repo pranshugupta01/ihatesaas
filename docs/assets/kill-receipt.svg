@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="675" viewBox="0 0 1200 675" role="img" aria-label="ihatesaas Kill Receipt">
+  <defs>
+    <linearGradient id="bg-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1120" />
+      <stop offset="100%" stop-color="#0F172A" />
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="675" fill="url(#bg-grad)" />
+  <rect x="44" y="40" width="1112" height="595" rx="20" fill="#1B2336" stroke="#334155" stroke-width="2" />
+
+  <text x="88" y="102" fill="#22C55E" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="18" font-weight="700" letter-spacing="2">SAAS KILL RECEIPT</text>
+  <text x="88" y="146" fill="#F8FAFC" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="38" font-weight="800">ihatesaas</text>
+  <text x="1112" y="102" text-anchor="end" fill="#94A3B8" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="16">2026-12-07</text>
+  <rect x="932" y="118" width="180" height="34" rx="8" fill="#0F172A" stroke="#334155" />
+  <text x="1022" y="140" text-anchor="middle" fill="#F8FAFC" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="16" font-weight="600">saas.ihate.in</text>
+
+  <line x1="88" y1="180" x2="1112" y2="180" stroke="#334155" stroke-width="1.5" />
+  <text x="88" y="216" fill="#94A3B8" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="14" font-weight="700">SUBSCRIPTION</text>
+  <text x="300" y="216" fill="#94A3B8" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="14" font-weight="700">SELF-HOSTED WORKER</text>
+  <text x="900" y="216" text-anchor="end" fill="#94A3B8" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="14" font-weight="700">OLD COST</text>
+  <text x="1112" y="216" text-anchor="end" fill="#94A3B8" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="14" font-weight="700">NEW COST</text>
+  <line x1="88" y1="230" x2="1112" y2="230" stroke="#334155" stroke-width="1" stroke-dasharray="6 6" />
+
+  
+    <g>
+      <text x="88" y="266" fill="#F8FAFC" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="20" font-weight="600">Linktree</text>
+      <text x="300" y="266" fill="#94A3B8" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="18">https://links.yourdomain.com</text>
+      <text x="900" y="266" text-anchor="end" fill="#F87171" text-decoration="line-through" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="20">$9.00/mo</text>
+      <text x="1112" y="266" text-anchor="end" fill="#22C55E" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="20" font-weight="700">$0.00/mo</text>
+    </g>
+    <g>
+      <text x="88" y="304" fill="#F8FAFC" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="20" font-weight="600">Typeform</text>
+      <text x="300" y="304" fill="#94A3B8" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="18">https://forms.yourdomain.com</text>
+      <text x="900" y="304" text-anchor="end" fill="#F87171" text-decoration="line-through" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="20">$39.00/mo</text>
+      <text x="1112" y="304" text-anchor="end" fill="#22C55E" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="20" font-weight="700">$0.00/mo</text>
+    </g>
+    <g>
+      <text x="88" y="342" fill="#F8FAFC" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="20" font-weight="600">Bitly</text>
+      <text x="300" y="342" fill="#94A3B8" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="18">https://go.yourdomain.com</text>
+      <text x="900" y="342" text-anchor="end" fill="#F87171" text-decoration="line-through" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="20">$10.00/mo</text>
+      <text x="1112" y="342" text-anchor="end" fill="#22C55E" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="20" font-weight="700">$0.00/mo</text>
+    </g>
+    <g>
+      <text x="88" y="380" fill="#F8FAFC" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="20" font-weight="600">UptimeRobot</text>
+      <text x="300" y="380" fill="#94A3B8" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="18">https://status.yourdomain.com</text>
+      <text x="900" y="380" text-anchor="end" fill="#F87171" text-decoration="line-through" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="20">$9.00/mo</text>
+      <text x="1112" y="380" text-anchor="end" fill="#22C55E" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="20" font-weight="700">$0.00/mo</text>
+    </g>
+    <g>
+      <text x="88" y="418" fill="#F8FAFC" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="20" font-weight="600">Calendly</text>
+      <text x="300" y="418" fill="#94A3B8" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="18">https://cal.yourdomain.com</text>
+      <text x="900" y="418" text-anchor="end" fill="#F87171" text-decoration="line-through" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="20">$12.00/mo</text>
+      <text x="1112" y="418" text-anchor="end" fill="#22C55E" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="20" font-weight="700">$0.00/mo</text>
+    </g>
+  
+
+  <line x1="88" y1="544" x2="1112" y2="544" stroke="#334155" stroke-width="1.5" />
+  <text x="88" y="592" fill="#94A3B8" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="20">Monthly Saved: <tspan fill="#F8FAFC" font-family="ui-monospace, Menlo, Consolas, monospace" font-weight="700">$79.00/mo</tspan></text>
+  <text x="1112" y="594" text-anchor="end" fill="#22C55E" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="34" font-weight="800">$948.00/yr saved</text>
+</svg>
