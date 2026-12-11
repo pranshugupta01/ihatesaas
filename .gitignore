@@ -19,6 +19,7 @@ tmp/
 ihatesaas-*/
 
 # Agent tooling & skills (not needed for production)
+AGENTS.local.md
 .agents/
 skills-lock.json
 .gravitas/
