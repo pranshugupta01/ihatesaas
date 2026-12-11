@@ -67,16 +67,26 @@ export function requireAdmin<
       // Defense-in-depth CSRF check for cookie-authenticated state-changing requests
       const hasBearer = (c.req.header('Authorization') ?? '').startsWith('Bearer ');
       const origin = c.req.header('Origin');
-      if (!hasBearer && origin && c.req.method !== 'GET' && c.req.method !== 'HEAD') {
-        try {
-          if (new URL(origin).origin !== new URL(c.req.url).origin) {
-            return c.json({ error: 'Cross-origin request rejected' }, 403);
+      const secFetchSite = c.req.header('Sec-Fetch-Site');
+      if (!hasBearer && c.req.method !== 'GET' && c.req.method !== 'HEAD') {
+        if (secFetchSite === 'cross-site') {
+          return c.json({ error: 'Cross-site request rejected' }, 403);
+        }
+        if (origin) {
+          try {
+            if (new URL(origin).origin !== new URL(c.req.url).origin) {
+              return c.json({ error: 'Cross-origin request rejected' }, 403);
+            }
+          } catch {
+            return c.json({ error: 'Invalid Origin' }, 403);
           }
-        } catch {
-          return c.json({ error: 'Invalid Origin' }, 403);
         }
       }
       await next();
+      c.header('X-Frame-Options', 'DENY');
+      c.header('X-Content-Type-Options', 'nosniff');
+      c.header('Referrer-Policy', 'same-origin');
+      c.header('Cache-Control', 'no-store');
       return;
     }
 

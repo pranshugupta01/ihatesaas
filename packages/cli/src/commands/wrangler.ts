@@ -107,6 +107,33 @@ export function extractCreatedDatabaseId(output: string): string | null {
   return uuidMatch ? uuidMatch[0] : null;
 }
 
+export function extractDatabaseIdFromJson(
+  jsonText: string,
+  databaseName: string,
+): string | null {
+  try {
+    const parsed = JSON.parse(jsonText) as unknown;
+    const entries = Array.isArray(parsed) ? parsed : [parsed];
+    for (const entry of entries) {
+      if (!entry || typeof entry !== 'object') continue;
+      const obj = entry as Record<string, unknown>;
+      const name = typeof obj.name === 'string' ? obj.name : undefined;
+      const uuid =
+        typeof obj.uuid === 'string'
+          ? obj.uuid
+          : typeof obj.database_id === 'string'
+            ? obj.database_id
+            : undefined;
+      if (uuid && (!name || name === databaseName)) {
+        return extractCreatedDatabaseId(uuid);
+      }
+    }
+  } catch {
+    return extractCreatedDatabaseId(jsonText);
+  }
+  return null;
+}
+
 export function injectDatabaseId(tomlContent: string, databaseId: string): string {
   if (/^database_id\s*=\s*"[^"]*"/m.test(tomlContent)) {
     return tomlContent.replace(
@@ -195,6 +222,36 @@ export function runCommandCapture(
       child.stdin.write(options.stdinInput);
     }
     child.stdin.end();
+  });
+}
+
+export function runCommandLiveCapture(
+  command: string,
+  args: string[],
+  cwd: string,
+): Promise<{ code: number; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, {
+      cwd,
+      stdio: ['inherit', 'pipe', 'pipe'],
+      env: process.env,
+    });
+
+    let stdout = '';
+    let stderr = '';
+
+    child.stdout.on('data', (chunk: Buffer) => {
+      process.stdout.write(chunk);
+      stdout += chunk.toString('utf8');
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      process.stderr.write(chunk);
+      stderr += chunk.toString('utf8');
+    });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      resolve({ code: code ?? 1, stdout, stderr });
+    });
   });
 }
 

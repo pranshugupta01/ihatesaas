@@ -6,6 +6,7 @@ import { Hono } from 'hono';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   extractCreatedDatabaseId,
+  extractDatabaseIdFromJson,
   extractDeployedUrl,
   injectDatabaseId,
   isPlaceholderDatabaseId,
@@ -165,6 +166,9 @@ describe('shared auth middleware & routes', () => {
     );
     expect(authedAdmin.status).toBe(200);
     expect(await authedAdmin.text()).toBe('admin ok');
+    expect(authedAdmin.headers.get('X-Frame-Options')).toBe('DENY');
+    expect(authedAdmin.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(authedAdmin.headers.get('Cache-Control')).toBe('no-store');
 
     const csrfBlocked = await app.request(
       'https://example.workers.dev/api/admin/items',
@@ -178,6 +182,19 @@ describe('shared auth middleware & routes', () => {
       env,
     );
     expect(csrfBlocked.status).toBe(403);
+
+    const secFetchBlocked = await app.request(
+      'https://example.workers.dev/api/admin/items',
+      {
+        method: 'POST',
+        headers: {
+          Cookie: cookiePair,
+          'Sec-Fetch-Site': 'cross-site',
+        },
+      },
+      env,
+    );
+    expect(secFetchBlocked.status).toBe(403);
   });
 });
 
@@ -344,5 +361,15 @@ describe('wrangler helpers', () => {
         'Uploaded ihatesaas-bitly (1.2 sec)\nPublished ihatesaas-bitly\n  https://ihatesaas-bitly.myuser.workers.dev\n',
       ),
     ).toBe('https://ihatesaas-bitly.myuser.workers.dev');
+
+    expect(
+      extractDatabaseIdFromJson(
+        JSON.stringify([
+          { name: 'other-db', uuid: '00000000-0000-0000-0000-000000000000' },
+          { name: 'ihatesaas-bitly', uuid },
+        ]),
+        'ihatesaas-bitly',
+      ),
+    ).toBe(uuid);
   });
 });

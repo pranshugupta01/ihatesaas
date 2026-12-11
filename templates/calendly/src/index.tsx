@@ -416,11 +416,13 @@ app.get('/api/bookings/:id/invite.ics', async (c) => {
     endUtc: booking.end_utc,
   });
 
+  const safeId = booking.id.replace(/[^a-zA-Z0-9._-]/g, '-') || 'booking';
   return new Response(ics, {
     status: 200,
     headers: {
       'Content-Type': 'text/calendar; charset=utf-8',
-      'Content-Disposition': `attachment; filename="invite-${booking.id}.ics"`,
+      'Content-Disposition': `attachment; filename="invite-${safeId}.ics"`,
+      'X-Content-Type-Options': 'nosniff',
     },
   });
 });

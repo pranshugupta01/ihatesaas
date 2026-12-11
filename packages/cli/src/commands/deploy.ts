@@ -1,3 +1,7 @@
+import crypto from 'node:crypto';
+import { rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import pc from 'picocolors';
 import { TARGETS } from '../adapters/types.js';
 import { renderAsciiReceipt } from '../receipt/render.js';
@@ -5,6 +9,7 @@ import { recordDeployment } from '../receipt/store.js';
 import {
   ensureProjectDependencies,
   extractCreatedDatabaseId,
+  extractDatabaseIdFromJson,
   extractDeployedUrl,
   isPlaceholderDatabaseId,
   loadDevVars,
@@ -12,6 +17,7 @@ import {
   resolveWranglerBin,
   runCommandCapture,
   runCommandInteractive,
+  runCommandLiveCapture,
   updateWranglerDatabaseId,
 } from './wrangler.js';
 
@@ -24,6 +30,32 @@ const SECRET_KEYS = [
   'OWNER_EMAIL',
   'ICAL_URL',
 ] as const;
+
+async function findExistingDatabaseId(
+  wrangler: { command: string; baseArgs: string[] },
+  projectDir: string,
+  databaseName: string,
+): Promise<string | null> {
+  const infoRes = await runCommandCapture(
+    wrangler.command,
+    [...wrangler.baseArgs, 'd1', 'info', databaseName, '--json'],
+    { cwd: projectDir },
+  );
+  if (infoRes.code === 0) {
+    const id = extractDatabaseIdFromJson(infoRes.stdout, databaseName);
+    if (id) return id;
+  }
+
+  const listRes = await runCommandCapture(
+    wrangler.command,
+    [...wrangler.baseArgs, 'd1', 'list', '--json'],
+    { cwd: projectDir },
+  );
+  if (listRes.code === 0) {
+    return extractDatabaseIdFromJson(listRes.stdout, databaseName);
+  }
+  return null;
+}
 
 export async function runDeployCommand(dirArg = '.'): Promise<void> {
   const project = await loadWranglerProject(dirArg);
@@ -50,21 +82,29 @@ export async function runDeployCommand(dirArg = '.'): Promise<void> {
   }
 
   if (isPlaceholderDatabaseId(project.databaseId)) {
-    console.log(pc.cyan(`Creating D1 database "${project.databaseName}"...`));
+    console.log(pc.cyan(`Provisioning D1 database "${project.databaseName}"...`));
     const createRes = await runCommandCapture(
       wrangler.command,
       [...wrangler.baseArgs, 'd1', 'create', project.databaseName],
       { cwd: project.dir },
     );
     const combined = `${createRes.stdout}\n${createRes.stderr}`;
-    const createdId = extractCreatedDatabaseId(combined);
-    if (createRes.code !== 0 || !createdId) {
+    let databaseId = createRes.code === 0 ? extractCreatedDatabaseId(combined) : null;
+
+    if (!databaseId && /already exists/i.test(combined)) {
+      databaseId = await findExistingDatabaseId(wrangler, project.dir, project.databaseName);
+      if (databaseId) {
+        console.log(pc.dim(`  Reusing existing D1 database (${databaseId})`));
+      }
+    }
+
+    if (!databaseId) {
       throw new Error(
         `Failed to create D1 database "${project.databaseName}":\n${combined}`,
       );
     }
-    await updateWranglerDatabaseId(project.tomlPath, createdId);
-    console.log(pc.green(`✓ Created D1 database (${createdId}) and updated wrangler.toml`));
+    await updateWranglerDatabaseId(project.tomlPath, databaseId);
+    console.log(pc.green(`✓ Bound D1 database (${databaseId}) in wrangler.toml`));
   }
 
   console.log(pc.cyan(`Applying remote D1 migrations for ${project.databaseName}...`));
@@ -81,54 +121,69 @@ export async function runDeployCommand(dirArg = '.'): Promise<void> {
   console.log(pc.green('✓ Remote D1 migrations applied'));
 
   const devVars = await loadDevVars(project.dir);
+  const secretsPayload: Record<string, string> = {};
   for (const key of SECRET_KEYS) {
     const val = devVars[key];
-    if (!val) continue;
-    console.log(pc.cyan(`Uploading secret ${key}...`));
-    const secretRes = await runCommandCapture(
-      wrangler.command,
-      [...wrangler.baseArgs, 'secret', 'put', key],
-      { cwd: project.dir, stdinInput: val },
-    );
-    if (secretRes.code !== 0) {
-      throw new Error(
-        `Failed to upload secret ${key}:\n${secretRes.stderr || secretRes.stdout}`,
+    if (val) secretsPayload[key] = val;
+  }
+
+  const secretKeysToUpload = Object.keys(secretsPayload);
+  let tempSecretsFile: string | null = null;
+
+  try {
+    const deployArgs = [...wrangler.baseArgs, 'deploy'];
+    if (secretKeysToUpload.length > 0) {
+      tempSecretsFile = path.join(
+        os.tmpdir(),
+        `ihatesaas-secrets-${crypto.randomUUID()}.json`,
+      );
+      await writeFile(tempSecretsFile, JSON.stringify(secretsPayload), {
+        encoding: 'utf8',
+        mode: 0o600,
+      });
+      deployArgs.push('--secrets-file', tempSecretsFile);
+      console.log(
+        pc.cyan(
+          `Deploying Worker + ${secretKeysToUpload.length} secret(s) (${secretKeysToUpload.join(', ')}) to Cloudflare...`,
+        ),
+      );
+    } else {
+      console.log(pc.cyan('Deploying Worker to Cloudflare...'));
+    }
+
+    const deployRes = await runCommandLiveCapture(wrangler.command, deployArgs, project.dir);
+    const deployOutput = `${deployRes.stdout}\n${deployRes.stderr}`;
+    if (deployRes.code !== 0) {
+      throw new Error(`Wrangler deploy failed (exit ${deployRes.code}).`);
+    }
+
+    const deployedUrl = extractDeployedUrl(deployOutput) ?? `https://${project.name}.workers.dev`;
+    console.log(pc.green(`✓ Deployed live at ${pc.bold(deployedUrl)}`));
+    console.log(pc.dim(`  Admin URL: ${deployedUrl}/admin (sign in with ADMIN_TOKEN from .dev.vars)`));
+
+    if (project.target) {
+      const meta = TARGETS[project.target];
+      const entries = await recordDeployment({
+        target: project.target,
+        displayName: meta.displayName,
+        monthlyCostUsd: meta.defaultMonthlyCostUsd,
+        deployedUrl,
+        outDir: project.dir,
+      });
+
+      console.log('');
+      console.log(renderAsciiReceipt(entries));
+      console.log('');
+      console.log(pc.bold('Optional Custom Domain ($0.00/mo on Cloudflare):'));
+      console.log(
+        pc.dim(
+          `  Cloudflare Dashboard → Workers & Pages → ${project.name} → Settings → Domains & Routes → Add "${meta.subdomainHint}"`,
+        ),
       );
     }
-  }
-
-  console.log(pc.cyan('Deploying Worker to Cloudflare...'));
-  const deployRes = await runCommandCapture(
-    wrangler.command,
-    [...wrangler.baseArgs, 'deploy'],
-    { cwd: project.dir },
-  );
-  const deployOutput = `${deployRes.stdout}\n${deployRes.stderr}`;
-  if (deployRes.code !== 0) {
-    throw new Error(`Wrangler deploy failed:\n${deployOutput}`);
-  }
-
-  const deployedUrl = extractDeployedUrl(deployOutput) ?? `https://${project.name}.workers.dev`;
-  console.log(pc.green(`✓ Deployed live at ${pc.bold(deployedUrl)}`));
-
-  if (project.target) {
-    const meta = TARGETS[project.target];
-    const entries = await recordDeployment({
-      target: project.target,
-      displayName: meta.displayName,
-      monthlyCostUsd: meta.defaultMonthlyCostUsd,
-      deployedUrl,
-      outDir: project.dir,
-    });
-
-    console.log('');
-    console.log(renderAsciiReceipt(entries));
-    console.log('');
-    console.log(pc.bold('Optional Custom Domain ($0.00/mo on Cloudflare):'));
-    console.log(
-      pc.dim(
-        `  Cloudflare Dashboard → Workers & Pages → ${project.name} → Settings → Domains & Routes → Add "${meta.subdomainHint}"`,
-      ),
-    );
+  } finally {
+    if (tempSecretsFile) {
+      await rm(tempSecretsFile, { force: true }).catch(() => {});
+    }
   }
 }

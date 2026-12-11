@@ -1,3 +1,5 @@
+import { normalizeSafeHttpUrl } from './url.js';
+
 export interface NotifyEnv {
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_CHAT_ID?: string;
@@ -90,32 +92,36 @@ export async function sendNotification(
   }
 
   if (env.NOTIFY_WEBHOOK_URL) {
-    const webhookUrl = env.NOTIFY_WEBHOOK_URL;
-    tasks.push(
-      (async () => {
-        try {
-          const body = isDiscordWebhook(webhookUrl)
-            ? { content: text.slice(0, 1900) }
-            : { text };
-          const res = await fetch(webhookUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-            signal: AbortSignal.timeout(5000),
-          });
-          if (!res.ok) {
-            failures.push({ channel: 'webhook', error: `HTTP ${res.status}` });
-            return;
+    const safeWebhookUrl = normalizeSafeHttpUrl(env.NOTIFY_WEBHOOK_URL);
+    if (!safeWebhookUrl) {
+      failures.push({ channel: 'webhook', error: 'Invalid webhook URL scheme' });
+    } else {
+      tasks.push(
+        (async () => {
+          try {
+            const body = isDiscordWebhook(safeWebhookUrl)
+              ? { content: text.slice(0, 1900) }
+              : { text };
+            const res = await fetch(safeWebhookUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(body),
+              signal: AbortSignal.timeout(5000),
+            });
+            if (!res.ok) {
+              failures.push({ channel: 'webhook', error: `HTTP ${res.status}` });
+              return;
+            }
+            sent.push('webhook');
+          } catch (err) {
+            failures.push({
+              channel: 'webhook',
+              error: err instanceof Error ? err.message : String(err),
+            });
           }
-          sent.push('webhook');
-        } catch (err) {
-          failures.push({
-            channel: 'webhook',
-            error: err instanceof Error ? err.message : String(err),
-          });
-        }
-      })(),
-    );
+        })(),
+      );
+    }
   }
 
   if (env.RESEND_API_KEY && env.OWNER_EMAIL) {

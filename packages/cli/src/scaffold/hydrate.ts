@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ScaffoldAsset, TargetId, ThemeName } from '../adapters/types.js';
@@ -202,7 +202,11 @@ export async function hydrateProject(options: HydrateOptions): Promise<HydrateRe
       adminToken = match[1].trim();
     }
   }
-  await writeFile(devVarsPath, buildDevVars(adminToken, options.icalUrl), 'utf8');
+  await writeFile(devVarsPath, buildDevVars(adminToken, options.icalUrl), {
+    encoding: 'utf8',
+    mode: 0o600,
+  });
+  await chmod(devVarsPath, 0o600);
 
   const filesWritten = [
     'migrations/0002_seed.sql',

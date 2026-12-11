@@ -753,12 +753,14 @@ app.get('/api/admin/forms/:slug/export.csv', async (c) => {
       .join(',');
   });
 
+  const safeSlug = form.slug.replace(/[^a-zA-Z0-9._-]/g, '-') || 'form';
   const csv = [headerRow, ...dataRows].join('\r\n') + '\r\n';
   return new Response(csv, {
     status: 200,
     headers: {
       'Content-Type': 'text/csv; charset=utf-8',
-      'Content-Disposition': `attachment; filename="${form.slug}-responses.csv"`,
+      'Content-Disposition': `attachment; filename="${safeSlug}-responses.csv"`,
+      'X-Content-Type-Options': 'nosniff',
     },
   });
 });

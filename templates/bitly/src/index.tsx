@@ -221,7 +221,7 @@ app.get('/admin', async (c) => {
                                 data-copy={shortUrl}
                                 aria-label={`Copy ${shortUrl}`}
                               >
-                                <Icon name="copy" size={14} /> Copy
+                                <Icon name="copy" size={14} /> <span class="copy-label">Copy</span>
                               </button>
                               <button
                                 type="button"
@@ -301,9 +301,11 @@ app.get('/admin', async (c) => {
               const val = btn.getAttribute('data-copy');
               if (!val || !navigator.clipboard) return;
               await navigator.clipboard.writeText(val);
-              const orig = btn.innerHTML;
-              btn.textContent = 'Copied';
-              setTimeout(() => { btn.innerHTML = orig; }, 1400);
+              const label = btn.querySelector('.copy-label');
+              if (label) {
+                label.textContent = 'Copied';
+                setTimeout(() => { label.textContent = 'Copy'; }, 1400);
+              }
             });
           });
           const dialog = document.getElementById('qr-dialog');
@@ -405,6 +407,7 @@ app.get('/:slug/qr.svg', async (c) => {
     headers: {
       'Content-Type': 'image/svg+xml; charset=utf-8',
       'Cache-Control': 'public, max-age=3600',
+      'X-Content-Type-Options': 'nosniff',
     },
   });
 });
