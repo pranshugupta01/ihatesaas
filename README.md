@@ -39,60 +39,60 @@ npx ihatesaas linktree --demo
 
 Every escape kit ships its own crisp, mobile-first UI rendered server-side with `hono/jsx` (`< 8 KB` CSS, uniform inline SVG icons, zero client framework bloat) and 3 built-in themes (`midnight-dark`, `minimal-light`, `paper`).
 
-<table>
+<table width="100%">
   <tr>
     <td width="50%" valign="top">
+      <img src="docs/assets/linktree.png" alt="Linktree replacement UI" width="100%" />
+      <br /><br />
       <strong>Linktree → <code>links.yourdomain.com</code></strong><br />
       <sub>Bio profile, local avatar asset, click tracking in D1, and <code>/admin</code> editor.</sub>
-      <br /><br />
-      <img src="docs/assets/linktree.png" alt="Linktree replacement UI" />
     </td>
     <td width="50%" valign="top">
+      <img src="docs/assets/typeform.png" alt="Typeform replacement UI" width="100%" />
+      <br /><br />
       <strong>Typeform → <code>forms.yourdomain.com</code></strong><br />
       <sub>1-question keyboard flow (<code>Enter</code> / <code>A–Z</code> / <code>1–5</code>), validation, and CSV export.</sub>
-      <br /><br />
-      <img src="docs/assets/typeform.png" alt="Typeform replacement UI" />
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
+      <img src="docs/assets/uptimerobot.png" alt="UptimeRobot replacement Status Page UI" width="100%" />
+      <br /><br />
       <strong>UptimeRobot → <code>status.yourdomain.com</code></strong><br />
       <sub>1-minute Cron checks (up to 40 URLs), 90-day uptime bars, and transition alerts.</sub>
-      <br /><br />
-      <img src="docs/assets/uptimerobot.png" alt="UptimeRobot replacement Status Page UI" />
     </td>
     <td width="50%" valign="top">
+      <img src="docs/assets/calendly.png" alt="Calendly replacement booking UI" width="100%" />
+      <br /><br />
       <strong>Calendly → <code>cal.yourdomain.com</code></strong><br />
       <sub>Auto browser-timezone picker, zero-OAuth <code>.ics</code> busy-slot check, and <code>.ics</code> invites.</sub>
-      <br /><br />
-      <img src="docs/assets/calendly.png" alt="Calendly replacement booking UI" />
     </td>
   </tr>
   <tr>
-    <td colspan="2" valign="top">
+    <td colspan="2" align="center" valign="top">
+      <img src="docs/assets/bitly-admin.png" alt="Bitly replacement link manager UI" width="720" />
+      <br /><br />
       <strong>Bitly → <code>go.yourdomain.com</code></strong><br />
       <sub>Instant <code>302</code> redirects, country/referrer logs in D1, inline QR preview modal, and zero-dependency ISO 18004 SVG QR codes at <code>/:slug/qr.svg</code>.</sub>
-      <br /><br />
-      <img src="docs/assets/bitly-admin.png" alt="Bitly replacement link manager UI" width="760" />
     </td>
   </tr>
 </table>
 
 ### Built-in Themes (`--theme midnight-dark | minimal-light | paper`)
 
-<table>
+<table width="100%">
   <tr>
     <td width="50%" valign="top">
+      <img src="docs/assets/linktree-light.png" alt="Linktree minimal-light theme" width="100%" />
+      <br /><br />
       <strong><code>minimal-light</code> (Apple / Cal.com Light)</strong><br />
       <sub>Porcelain canvas (<code>#F5F5F7</code>), floating shadowed cards, and Apple Blue focus rings.</sub>
-      <br /><br />
-      <img src="docs/assets/linktree-light.png" alt="Linktree minimal-light theme" />
     </td>
     <td width="50%" valign="top">
+      <img src="docs/assets/calendly-light.png" alt="Calendly minimal-light theme" width="100%" />
+      <br /><br />
       <strong><code>minimal-light</code> Unified 3-Pane Booking</strong><br />
       <sub>Cal.com-style bordered container with crisp hairline pane dividers.</sub>
-      <br /><br />
-      <img src="docs/assets/calendly-light.png" alt="Calendly minimal-light theme" />
     </td>
   </tr>
 </table>
