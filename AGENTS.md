@@ -46,7 +46,7 @@ ihatesaas/
 
 1. **Parameterized SQL Only:** Every runtime D1 query must use `.bind(...)`. Never interpolate user input into SQL strings.
 2. **Deterministic Seed Escaping (`sql-escape.ts`):** Escape `' -> ''`, strip `\0`, and encode control characters via `char(n)` so `0002_seed.sql` stays single-line and safe.
-3. **Strict Secret Hygiene:** SaaS API tokens stay in memory during extraction only and must never be written to `0002_seed.sql` or `wrangler.toml`. `ADMIN_TOKEN`, `ADMIN_PATH`, and `ICAL_URL` belong only in `.dev.vars` (`0600`, gitignored) and Cloudflare Worker Secrets (deployed atomically via `--secrets-file`).
+3. **Strict Secret Hygiene:** SaaS API tokens stay in memory during extraction only and must never be written to `0002_seed.sql` or `wrangler.toml`. `ADMIN_TOKEN`, `ADMIN_PATH`, `ICAL_URL`, and optional notification keys (`RESEND_API_KEY`, `OWNER_EMAIL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `NOTIFY_WEBHOOK_URL`) belong only in `.dev.vars` (`0600`, gitignored) and Cloudflare Worker Secrets (deployed atomically via `--secrets-file`).
 4. **Auth & CSRF (`_shared/auth.tsx`):** Mount admin routes via `mountAdminArea()` + `requireAdmin()` on `ADMIN_PATH` (defaulting to `/admin` only when unset; `/admin` returns `404` when a custom path is configured), enforcing constant-time Bearer/`HttpOnly; SameSite=Lax` cookie auth, `Origin` + `Sec-Fetch-Site` CSRF checks, and `X-Frame-Options: DENY` / `X-Content-Type-Options: nosniff` / `no-store` headers.
 5. **XSS & Open-Redirect Prevention:**
    * Validate all stored/redirect/monitor/iCal/webhook URLs with `_shared/url.ts` (`http:` and `https:` only).
