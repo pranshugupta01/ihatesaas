@@ -13,7 +13,7 @@
 <br />
 
 ```bash
-npx ihatesaas linktree --demo
+npx ihatesaas
 ```
 
 <br />
@@ -99,22 +99,26 @@ Every escape kit ships its own crisp, mobile-first UI rendered server-side with 
 
 ---
 
-## 60-Second Demo Walkthrough
+## 60-Second Interactive Setup
 
-Try any of the 5 replacements locally in under a minute — **no SaaS API tokens or Cloudflare login required** in `--demo` mode:
+Run **one interactive command** with zero flags to pick your tool, start fresh or migrate your existing data, choose a theme, set your admin path, and deploy:
+
+```bash
+npx ihatesaas
+```
+
+Prefer flags directly? Power-user commands work too:
 
 ```bash
 # 1. See all supported SaaS targets and estimated savings
 npx ihatesaas list
 
-# 2. Scaffold a pre-seeded micro-app with realistic sample data
+# 2. Scaffold a pre-seeded micro-app (or pass --fresh to start from scratch)
 npx ihatesaas calendly --demo --theme midnight-dark
 
 # 3. Apply local D1 migrations + seed SQL and boot Wrangler on :8787
 cd ihatesaas-calendly
 npx ihatesaas dev
-#   Public URL: http://localhost:8787
-#   Admin URL:  http://localhost:8787/admin  (token is in .dev.vars)
 
 # 4. Deploy straight to your Cloudflare Free account ($0.00/mo)
 npx ihatesaas deploy
@@ -171,8 +175,11 @@ All 5 templates are engineered to fit comfortably inside Cloudflare's free limit
 ### Options for `ihatesaas <target>`
 
 * `--out <dir>` — Output directory (default: `./ihatesaas-<target>`)
+* `--name <worker>` — Cloudflare Worker URL prefix (default: `links`, `forms`, `go`, `status`, or `cal`)
+* `--admin-path <slug>` — Custom admin URL path (default: random `manage-<hex>`)
 * `--theme <name>` — Built-in UI theme: `midnight-dark` (default), `minimal-light`, or `paper`
 * `--csv <path>` / `--file <path>` — Local `.csv` or `.json` export fallback instead of live API fetch
+* `--fresh` — Start fresh with your own details (no existing SaaS account required)
 * `--demo` — Generate the app immediately with realistic sample data (zero credentials required)
 
 ---
