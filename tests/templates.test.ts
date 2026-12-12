@@ -482,5 +482,34 @@ describe('templates/calendly', () => {
       env,
     );
     expect(adminView.status).toBe(200);
+    const adminHtml = await adminView.text();
+    expect(adminHtml).toContain('Host Settings');
+    expect(adminHtml).toContain('copy-ev-btn');
+
+    // Host Settings update in admin
+    const hostUpdate = await calendlyApp.request(
+      '/api/admin/host',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${ADMIN_TOKEN}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          name: 'Pranshu Host',
+          timezone: 'Asia/Kolkata',
+          meeting_url: 'https://meet.google.com/abc-defg-hij',
+          theme: 'minimal-light',
+        }),
+      },
+      env,
+    );
+    expect(hostUpdate.status).toBe(200);
+    const updatedBookingPage = await calendlyApp.request('/deep-dive', {}, env);
+    const bookingHtml = await updatedBookingPage.text();
+    expect(bookingHtml).toContain('Pranshu Host');
+    expect(bookingHtml).toContain('Video link included');
+    expect(bookingHtml).toContain('id="visitor-tz"');
+    expect(bookingHtml).toContain('id="fmt-24"');
   });
 });

@@ -100,6 +100,7 @@ mountAdminArea(
         ]);
 
       const theme = resolveTheme(host.theme ?? c.env.THEME);
+      const origin = new URL(c.req.url).origin;
 
       return c.html(
         <html lang="en">
@@ -113,6 +114,8 @@ mountAdminArea(
               dangerouslySetInnerHTML={{
                 __html: `
               .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; }
+              .host-grid { display: grid; grid-template-columns: 1fr 1fr 1.2fr 150px auto; gap: 10px; align-items: end; }
+              @media (max-width: 820px) { .host-grid { grid-template-columns: 1fr; } }
               @media (max-width: 760px) { .grid-2 { grid-template-columns: 1fr; } }
               .stack { display: grid; gap: 10px; }
             `,
@@ -135,6 +138,33 @@ mountAdminArea(
                   </form>
                 </div>
               </header>
+
+              <section class="card" style="margin-bottom:20px;" aria-labelledby="host-heading">
+                <h2 id="host-heading" style="margin:0 0 12px;font-size:1rem;">Host Settings &amp; Theme</h2>
+                <form method="post" action={`${base}/api/host`} class="host-grid">
+                  <div>
+                    <label class="label" for="host-name">Host Name</label>
+                    <input id="host-name" name="name" type="text" class="input" value={host.name} required />
+                  </div>
+                  <div>
+                    <label class="label" for="host-tz">Timezone (IANA)</label>
+                    <input id="host-tz" name="timezone" type="text" class="input mono" value={host.timezone} placeholder="Asia/Kolkata" required />
+                  </div>
+                  <div>
+                    <label class="label" for="host-meet">Default Meeting Link</label>
+                    <input id="host-meet" name="meeting_url" type="url" class="input mono" value={host.meeting_url ?? ''} placeholder="https://meet.google.com/..." />
+                  </div>
+                  <div>
+                    <label class="label" for="host-theme">Theme</label>
+                    <select id="host-theme" name="theme" class="select">
+                      <option value="midnight-dark" selected={theme === 'midnight-dark'}>Midnight Dark</option>
+                      <option value="minimal-light" selected={theme === 'minimal-light'}>Minimal Light</option>
+                      <option value="paper" selected={theme === 'paper'}>Paper</option>
+                    </select>
+                  </div>
+                  <button type="submit" class="btn btn-primary">Save</button>
+                </form>
+              </section>
 
               <section class="card" style="margin-bottom:20px;">
                 <h2 style="margin:0 0 12px;font-size:1rem;">Upcoming Bookings</h2>
@@ -186,16 +216,31 @@ mountAdminArea(
                   <h2 style="margin:0 0 12px;font-size:1rem;">Event Types</h2>
                   <div class="stack" style="margin-bottom:16px;">
                     {eventTypes.map((et) => (
-                      <div key={et.id} style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:8px;">
-                        <div>
+                      <div key={et.id} style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid var(--border);padding-bottom:8px;">
+                        <div style="min-width:0;">
                           <div style="font-weight:600;">{et.name} <span class="muted mono">({et.duration_min}m)</span></div>
                           <div class="muted mono" style="font-size:0.75rem;">/{et.slug}</div>
                         </div>
-                        <form method="post" action={`${base}/api/event-types/${et.id}/toggle`}>
-                          <button type="submit" class="btn btn-sm">
-                            {et.is_active === 1 ? 'Active' : 'Paused'}
+                        <div style="display:flex;gap:6px;flex-shrink:0;">
+                          <button
+                            type="button"
+                            class="btn btn-sm copy-ev-btn"
+                            data-url={`${origin}/${encodeURIComponent(et.slug)}`}
+                            aria-label={`Copy link for ${et.name}`}
+                          >
+                            <Icon name="copy" size={14} /> <span class="copy-ev-label">Copy</span>
                           </button>
-                        </form>
+                          <form method="post" action={`${base}/api/event-types/${et.id}/toggle`}>
+                            <button type="submit" class="btn btn-sm">
+                              {et.is_active === 1 ? 'Active' : 'Paused'}
+                            </button>
+                          </form>
+                          <form method="post" action={`${base}/api/event-types/${et.id}/delete`}>
+                            <button type="submit" class="btn btn-sm btn-danger" aria-label={`Delete ${et.name}`}>
+                              <Icon name="trash" size={14} />
+                            </button>
+                          </form>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -238,9 +283,66 @@ mountAdminArea(
                 </section>
               </div>
             </main>
+            <script
+              dangerouslySetInnerHTML={{
+                __html: `
+              document.querySelectorAll('.copy-ev-btn').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                  const url = btn.getAttribute('data-url');
+                  if (!url || !navigator.clipboard) return;
+                  await navigator.clipboard.writeText(url);
+                  const lbl = btn.querySelector('.copy-ev-label');
+                  if (lbl) {
+                    lbl.textContent = 'Copied';
+                    setTimeout(() => { lbl.textContent = 'Copy'; }, 1400);
+                  }
+                });
+              });
+            `,
+              }}
+            />
           </body>
         </html>,
       );
+    });
+
+    adminApp.post('/api/host', async (c) => {
+      const base = adminBasePath(c.env);
+      const isJson = (c.req.header('Content-Type') ?? '').includes('application/json');
+      const body = isJson
+        ? ((await c.req.json()) as Record<string, unknown>)
+        : await c.req.parseBody();
+      const current = await getHostProfile(c.env.DB);
+      const name =
+        typeof body.name === 'string' && body.name.trim()
+          ? body.name.trim().slice(0, 120)
+          : current.name;
+      const rawTz = typeof body.timezone === 'string' ? body.timezone.trim() : '';
+      let timezone = current.timezone;
+      if (rawTz) {
+        try {
+          new Intl.DateTimeFormat('en-US', { timeZone: rawTz });
+          timezone = rawTz;
+        } catch {
+          timezone = current.timezone;
+        }
+      }
+      const rawUrl = typeof body.meeting_url === 'string' ? body.meeting_url.trim() : '';
+      const meetingUrl = rawUrl ? normalizeSafeHttpUrl(rawUrl) : null;
+      const theme = resolveTheme(
+        typeof body.theme === 'string' ? body.theme : current.theme,
+      );
+
+      await c.env.DB.prepare(
+        'UPDATE host_profile SET name = ?, timezone = ?, meeting_url = ?, theme = ? WHERE id = 1',
+      )
+        .bind(name, timezone, meetingUrl, theme)
+        .run();
+
+      if (isJson) {
+        return c.json({ ok: true, name, timezone, meetingUrl, theme });
+      }
+      return c.redirect(base, 302);
     });
 
     adminApp.post('/api/bookings/:id/cancel', async (c) => {
@@ -283,6 +385,15 @@ mountAdminArea(
         )
           .bind(id)
           .run();
+      }
+      return c.redirect(base, 302);
+    });
+
+    adminApp.post('/api/event-types/:id/delete', async (c) => {
+      const base = adminBasePath(c.env);
+      const id = Number(c.req.param('id'));
+      if (Number.isInteger(id) && id > 0) {
+        await c.env.DB.prepare('DELETE FROM event_types WHERE id = ?').bind(id).run();
       }
       return c.redirect(base, 302);
     });
@@ -738,6 +849,17 @@ app.get('/:slug', async (c) => {
             background: var(--surface-elevated);
           }
           .slot-btn.selected { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+          .tz-select {
+            width: 100%; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--border);
+            background: var(--surface); color: var(--text); font-family: var(--font-mono); font-size: 0.75rem;
+          }
+          .slots-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
+          .fmt-toggle { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+          .fmt-btn {
+            border: 0; background: transparent; color: var(--text-muted); padding: 3px 8px;
+            font-size: 0.75rem; font-family: var(--font-mono); cursor: pointer;
+          }
+          .fmt-btn.active { background: var(--surface-hover); color: var(--text); font-weight: 600; }
         `,
           }}
         />
@@ -765,9 +887,16 @@ app.get('/:slug', async (c) => {
                   <Icon name="clock" size={15} />
                   <span class="tnum">{eventType.duration_min} min</span>
                 </div>
+                {(eventType.meeting_url || host.meeting_url) ? (
+                  <div class="meta-row">
+                    <Icon name="link" size={15} />
+                    <span>Video link included</span>
+                  </div>
+                ) : null}
                 <div class="meta-row">
                   <Icon name="globe" size={15} />
-                  <span class="mono" id="visitor-tz">Detecting timezone...</span>
+                  <label for="visitor-tz" class="sr-only">Your timezone</label>
+                  <select id="visitor-tz" class="tz-select" aria-label="Timezone" />
                 </div>
               </div>
             </section>
@@ -791,9 +920,15 @@ app.get('/:slug', async (c) => {
             </section>
 
             <section class="cal-pane" aria-label="Select a time">
-              <h2 style="margin:0 0 14px;font-size:0.9375rem;" id="slots-heading">Available Times</h2>
+              <div class="slots-bar">
+                <h2 style="margin:0;font-size:0.9375rem;" id="slots-heading">Available Times</h2>
+                <div class="fmt-toggle" role="group" aria-label="Time format">
+                  <button type="button" class="fmt-btn active" id="fmt-12">12h</button>
+                  <button type="button" class="fmt-btn" id="fmt-24">24h</button>
+                </div>
+              </div>
               <div class="slot-list" id="slot-list">
-                <p class="muted" style="font-size:0.875rem;margin:0;">Select a highlighted date to view open slots.</p>
+                <p class="muted" style="font-size:0.875rem;margin:0;">Loading open times...</p>
               </div>
 
               <form id="confirm-form" style="display:none;margin-top:16px;border-top:1px solid var(--border);padding-top:14px;">
@@ -821,6 +956,9 @@ app.get('/:slug', async (c) => {
                 </div>
                 <p class="muted" id="booked-time" style="font-size:0.875rem;margin:0 0 12px;" />
                 <div style="display:grid;gap:8px;">
+                  <a id="join-link" class="btn btn-primary" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">
+                    <Icon name="arrow-up-right" size={15} /> Join Meeting
+                  </a>
                   <a id="ics-link" class="btn btn-primary" href="#">
                     <Icon name="download" size={15} /> Download .ics Invite
                   </a>
@@ -838,8 +976,21 @@ app.get('/:slug', async (c) => {
             __html: `
           (() => {
             const slug = ${JSON.stringify(eventType.slug).replace(/</g, '\\u003c')};
-            const visitorTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-            document.getElementById('visitor-tz').textContent = visitorTz;
+            const tzSelect = document.getElementById('visitor-tz');
+            let visitorTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+            let use24h = false;
+
+            const tzOptions = (typeof Intl.supportedValuesOf === 'function')
+              ? Intl.supportedValuesOf('timeZone')
+              : ['UTC', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Europe/London', 'Europe/Berlin', 'Asia/Kolkata', 'Asia/Tokyo', 'Australia/Sydney'];
+            if (!tzOptions.includes(visitorTz)) tzOptions.unshift(visitorTz);
+            for (const tz of tzOptions) {
+              const opt = document.createElement('option');
+              opt.value = tz;
+              opt.textContent = tz;
+              if (tz === visitorTz) opt.selected = true;
+              tzSelect.appendChild(opt);
+            }
 
             const monthLabel = document.getElementById('month-label');
             const dayGrid = document.getElementById('day-grid');
@@ -848,10 +999,13 @@ app.get('/:slug', async (c) => {
             const confirmForm = document.getElementById('confirm-form');
             const bookedPanel = document.getElementById('booked-panel');
             const bookErr = document.getElementById('book-err');
+            const fmt12Btn = document.getElementById('fmt-12');
+            const fmt24Btn = document.getElementById('fmt-24');
 
             const now = new Date();
             let viewYear = now.getUTCFullYear();
             let viewMonth = now.getUTCMonth() + 1;
+            let rawMonthSlots = [];
             let slotsByDate = new Map();
             let selectedDate = null;
             let selectedSlot = null;
@@ -863,22 +1017,49 @@ app.get('/:slug', async (c) => {
             }
 
             function localTimeLabel(iso) {
-              return new Intl.DateTimeFormat([], { timeZone: visitorTz, hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+              return new Intl.DateTimeFormat([], { timeZone: visitorTz, hour: '2-digit', minute: '2-digit', hour12: !use24h }).format(new Date(iso));
+            }
+
+            function formatDateHeading(dateKey) {
+              if (!dateKey) return 'Available Times';
+              const parts = dateKey.split('-').map(Number);
+              return new Intl.DateTimeFormat([], { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
+                .format(new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])));
+            }
+
+            function rebuildSlotMap(preserveSelected) {
+              slotsByDate = new Map();
+              for (const s of rawMonthSlots) {
+                const k = localDateKey(s.startUtc);
+                if (!slotsByDate.has(k)) slotsByDate.set(k, []);
+                slotsByDate.get(k).push(s);
+              }
+              if (!preserveSelected || !selectedDate || !slotsByDate.has(selectedDate)) {
+                const sortedKeys = Array.from(slotsByDate.keys()).sort();
+                selectedDate = sortedKeys[0] || null;
+                selectedSlot = null;
+                confirmForm.style.display = 'none';
+              }
+              renderCalendar();
+              if (selectedDate) {
+                renderSlots(selectedDate);
+              } else {
+                slotsHeading.textContent = 'Available Times';
+                slotList.innerHTML = '<p class="muted" style="font-size:0.875rem;margin:0;">No open slots this month.</p>';
+              }
             }
 
             async function loadMonth() {
               const mStr = viewYear + '-' + pad(viewMonth);
               monthLabel.textContent = new Intl.DateTimeFormat([], { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(viewYear, viewMonth - 1, 1)));
               dayGrid.innerHTML = '';
+              selectedDate = null;
+              selectedSlot = null;
+              confirmForm.style.display = 'none';
               const res = await fetch('/api/slots?slug=' + encodeURIComponent(slug) + '&month=' + mStr);
               const data = await res.json();
-              slotsByDate = new Map();
-              for (const s of (data.slots || [])) {
-                const k = localDateKey(s.startUtc);
-                if (!slotsByDate.has(k)) slotsByDate.set(k, []);
-                slotsByDate.get(k).push(s);
-              }
-              renderCalendar();
+              rawMonthSlots = data.slots || [];
+              rebuildSlotMap(false);
             }
 
             function renderCalendar() {
@@ -912,7 +1093,7 @@ app.get('/:slug', async (c) => {
 
             function renderSlots(dateKey) {
               const list = slotsByDate.get(dateKey) || [];
-              slotsHeading.textContent = dateKey;
+              slotsHeading.textContent = formatDateHeading(dateKey);
               slotList.innerHTML = '';
               if (list.length === 0) {
                 slotList.innerHTML = '<p class="muted" style="font-size:0.875rem;margin:0;">No open times.</p>';
@@ -931,6 +1112,24 @@ app.get('/:slug', async (c) => {
                 slotList.appendChild(btn);
               }
             }
+
+            tzSelect.addEventListener('change', () => {
+              visitorTz = tzSelect.value || 'UTC';
+              rebuildSlotMap(false);
+            });
+
+            fmt12Btn.addEventListener('click', () => {
+              use24h = false;
+              fmt12Btn.classList.add('active');
+              fmt24Btn.classList.remove('active');
+              if (selectedDate) renderSlots(selectedDate);
+            });
+            fmt24Btn.addEventListener('click', () => {
+              use24h = true;
+              fmt24Btn.classList.add('active');
+              fmt12Btn.classList.remove('active');
+              if (selectedDate) renderSlots(selectedDate);
+            });
 
             document.getElementById('prev-month').addEventListener('click', () => {
               viewMonth--;
@@ -967,7 +1166,13 @@ app.get('/:slug', async (c) => {
               confirmForm.style.display = 'none';
               slotList.style.display = 'none';
               bookedPanel.style.display = 'block';
-              document.getElementById('booked-time').textContent = selectedDate + ' at ' + localTimeLabel(payload.startUtc) + ' (' + visitorTz + ')';
+              document.getElementById('booked-time').textContent = formatDateHeading(selectedDate) + ' at ' + localTimeLabel(payload.startUtc) + ' (' + visitorTz + ')';
+              const joinEl = document.getElementById('join-link');
+              if (payload.meetingUrl && /^https?:\\/\\//i.test(payload.meetingUrl)) {
+                joinEl.setAttribute('href', payload.meetingUrl);
+                joinEl.style.display = 'inline-flex';
+                document.getElementById('ics-link').classList.remove('btn-primary');
+              }
               document.getElementById('ics-link').setAttribute('href', payload.inviteUrl);
               document.getElementById('gcal-link').setAttribute('href', payload.googleCalUrl);
             });
