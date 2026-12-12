@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import {
-  registerAdminAuthRoutes,
-  requireAdmin,
+  adminBasePath,
+  mountAdminArea,
   type AdminAuthBindings,
 } from '../../_shared/auth.js';
 import { Icon } from '../../_shared/icons.js';
@@ -73,13 +73,246 @@ async function getHostProfile(db: D1Database): Promise<HostProfileRow> {
   );
 }
 
-registerAdminAuthRoutes(app, {
-  appTitle: 'Calendar',
-  getTheme: async (c) => {
-    const host = await getHostProfile(c.env.DB).catch(() => null);
-    return host?.theme ?? c.env.THEME ?? 'midnight-dark';
+mountAdminArea(
+  app,
+  {
+    appTitle: 'Calendar',
+    getTheme: async (c) => {
+      const host = await getHostProfile(c.env.DB).catch(() => null);
+      return host?.theme ?? c.env.THEME ?? 'midnight-dark';
+    },
   },
-});
+  (adminApp) => {
+    adminApp.get('/', async (c) => {
+      const base = adminBasePath(c.env);
+      const [host, { results: eventTypes }, { results: rules }, { results: bookings }] =
+        await Promise.all([
+          getHostProfile(c.env.DB),
+          c.env.DB.prepare(
+            'SELECT id, slug, name, duration_min, description, meeting_url, is_active FROM event_types ORDER BY id ASC',
+          ).all<EventTypeRow>(),
+          c.env.DB.prepare(
+            'SELECT id, day_of_week, start_time, end_time FROM availability_rules ORDER BY day_of_week ASC, start_time ASC',
+          ).all<AvailabilityRuleRow & { id: number }>(),
+          c.env.DB.prepare(
+            'SELECT id, event_slug, guest_name, guest_email, notes, start_utc, end_utc, status FROM bookings ORDER BY start_utc ASC LIMIT 100',
+          ).all<BookingRow>(),
+        ]);
+
+      const theme = resolveTheme(host.theme ?? c.env.THEME);
+
+      return c.html(
+        <html lang="en">
+          <head>
+            <meta charset="utf-8" />
+            <meta name="viewport" content="width=device-width, initial-scale=1" />
+            <title>Calendar — Admin</title>
+            <link rel="icon" href={FAVICON_DATA_URI} />
+            <style dangerouslySetInnerHTML={{ __html: getSharedCss(theme) }} />
+            <style
+              dangerouslySetInnerHTML={{
+                __html: `
+              .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; }
+              @media (max-width: 760px) { .grid-2 { grid-template-columns: 1fr; } }
+              .stack { display: grid; gap: 10px; }
+            `,
+              }}
+            />
+          </head>
+          <body>
+            <main class="container" style="max-width:980px;">
+              <header class="topbar">
+                <div>
+                  <h1 style="margin:0;font-size:1.25rem;">Calendar Admin</h1>
+                  <div class="muted mono" style="font-size:0.8125rem;">
+                    {host.name} · {host.timezone}
+                  </div>
+                </div>
+                <div class="topbar-actions">
+                  <a href="/" class="btn btn-sm">Public Booking Hub</a>
+                  <form method="post" action={`${base}/logout`}>
+                    <button type="submit" class="btn btn-sm">Log out</button>
+                  </form>
+                </div>
+              </header>
+
+              <section class="card" style="margin-bottom:20px;">
+                <h2 style="margin:0 0 12px;font-size:1rem;">Upcoming Bookings</h2>
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>When (UTC)</th>
+                        <th>Event</th>
+                        <th>Guest</th>
+                        <th>Status</th>
+                        <th style="text-align:right;">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {bookings.length === 0 ? (
+                        <tr>
+                          <td colspan={5} class="muted">No bookings yet.</td>
+                        </tr>
+                      ) : (
+                        bookings.map((b) => (
+                          <tr key={b.id}>
+                            <td class="mono tnum" style="white-space:nowrap;font-size:0.8125rem;">
+                              {b.start_utc.slice(0, 16).replace('T', ' ')}
+                            </td>
+                            <td class="mono">{b.event_slug}</td>
+                            <td>
+                              <div style="font-weight:600;">{b.guest_name}</div>
+                              <div class="muted" style="font-size:0.75rem;">{b.guest_email}</div>
+                            </td>
+                            <td><span class="badge">{b.status}</span></td>
+                            <td style="text-align:right;">
+                              {b.status === 'confirmed' ? (
+                                <form method="post" action={`${base}/api/bookings/${encodeURIComponent(b.id)}/cancel`}>
+                                  <button type="submit" class="btn btn-sm btn-danger">Cancel</button>
+                                </form>
+                              ) : null}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              <div class="grid-2">
+                <section class="card">
+                  <h2 style="margin:0 0 12px;font-size:1rem;">Event Types</h2>
+                  <div class="stack" style="margin-bottom:16px;">
+                    {eventTypes.map((et) => (
+                      <div key={et.id} style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:8px;">
+                        <div>
+                          <div style="font-weight:600;">{et.name} <span class="muted mono">({et.duration_min}m)</span></div>
+                          <div class="muted mono" style="font-size:0.75rem;">/{et.slug}</div>
+                        </div>
+                        <form method="post" action={`${base}/api/event-types/${et.id}/toggle`}>
+                          <button type="submit" class="btn btn-sm">
+                            {et.is_active === 1 ? 'Active' : 'Paused'}
+                          </button>
+                        </form>
+                      </div>
+                    ))}
+                  </div>
+                  <form method="post" action={`${base}/api/event-types`} class="stack">
+                    <input name="name" type="text" class="input" placeholder="Event name (e.g. 20-Min Call)" required />
+                    <div style="display:grid;grid-template-columns:1fr 110px;gap:8px;">
+                      <input name="slug" type="text" class="input mono" placeholder="20min" required />
+                      <input name="duration_min" type="number" class="input tnum" value="30" min="5" max="240" required />
+                    </div>
+                    <input name="meeting_url" type="url" class="input mono" placeholder="https://meet.jit.si/..." />
+                    <button type="submit" class="btn btn-primary">Add Event Type</button>
+                  </form>
+                </section>
+
+                <section class="card">
+                  <h2 style="margin:0 0 12px;font-size:1rem;">Weekly Availability ({host.timezone})</h2>
+                  <div class="stack" style="margin-bottom:16px;">
+                    {rules.map((r) => (
+                      <div key={r.id} style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:6px;font-size:0.875rem;">
+                        <span>{DAY_NAMES[r.day_of_week]}</span>
+                        <span class="mono tnum">{r.start_time} – {r.end_time}</span>
+                        <form method="post" action={`${base}/api/availability/${r.id}/delete`}>
+                          <button type="submit" class="btn btn-sm btn-danger" aria-label="Remove rule">
+                            <Icon name="trash" size={14} />
+                          </button>
+                        </form>
+                      </div>
+                    ))}
+                  </div>
+                  <form method="post" action={`${base}/api/availability`} style="display:grid;grid-template-columns:1fr 90px 90px auto;gap:8px;align-items:end;">
+                    <select name="day_of_week" class="select">
+                      {DAY_NAMES.map((name, idx) => (
+                        <option key={name} value={idx}>{name}</option>
+                      ))}
+                    </select>
+                    <input name="start_time" type="text" class="input mono" value="09:00" pattern="\d{2}:\d{2}" required />
+                    <input name="end_time" type="text" class="input mono" value="17:00" pattern="\d{2}:\d{2}" required />
+                    <button type="submit" class="btn btn-primary">Add</button>
+                  </form>
+                </section>
+              </div>
+            </main>
+          </body>
+        </html>,
+      );
+    });
+
+    adminApp.post('/api/bookings/:id/cancel', async (c) => {
+      const base = adminBasePath(c.env);
+      const id = c.req.param('id');
+      await c.env.DB.prepare("UPDATE bookings SET status = 'cancelled' WHERE id = ?")
+        .bind(id)
+        .run();
+      if ((c.req.header('Accept') ?? '').includes('application/json')) {
+        return c.json({ ok: true });
+      }
+      return c.redirect(base, 302);
+    });
+
+    adminApp.post('/api/event-types', async (c) => {
+      const base = adminBasePath(c.env);
+      const body = await c.req.parseBody();
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      const slug = typeof body.slug === 'string' ? body.slug.trim().toLowerCase().replace(/[^a-z0-9-]/g, '-') : '';
+      const durationMin = Math.max(5, Math.min(240, Number(body.duration_min ?? 30) || 30));
+      const rawUrl = typeof body.meeting_url === 'string' ? body.meeting_url.trim() : '';
+      const meetingUrl = rawUrl ? normalizeSafeHttpUrl(rawUrl) : null;
+
+      if (name && slug && slug !== 'admin') {
+        await c.env.DB.prepare(
+          'INSERT OR REPLACE INTO event_types (slug, name, duration_min, meeting_url, is_active) VALUES (?, ?, ?, ?, 1)',
+        )
+          .bind(slug, name, durationMin, meetingUrl)
+          .run();
+      }
+      return c.redirect(base, 302);
+    });
+
+    adminApp.post('/api/event-types/:id/toggle', async (c) => {
+      const base = adminBasePath(c.env);
+      const id = Number(c.req.param('id'));
+      if (Number.isInteger(id) && id > 0) {
+        await c.env.DB.prepare(
+          'UPDATE event_types SET is_active = CASE WHEN is_active = 1 THEN 0 ELSE 1 END WHERE id = ?',
+        )
+          .bind(id)
+          .run();
+      }
+      return c.redirect(base, 302);
+    });
+
+    adminApp.post('/api/availability', async (c) => {
+      const base = adminBasePath(c.env);
+      const body = await c.req.parseBody();
+      const day = Number(body.day_of_week);
+      const start = typeof body.start_time === 'string' ? body.start_time.trim() : '';
+      const end = typeof body.end_time === 'string' ? body.end_time.trim() : '';
+      if (Number.isInteger(day) && day >= 0 && day <= 6 && /^\d{2}:\d{2}$/.test(start) && /^\d{2}:\d{2}$/.test(end)) {
+        await c.env.DB.prepare(
+          'INSERT INTO availability_rules (day_of_week, start_time, end_time) VALUES (?, ?, ?)',
+        )
+          .bind(day, start, end)
+          .run();
+      }
+      return c.redirect(base, 302);
+    });
+
+    adminApp.post('/api/availability/:id/delete', async (c) => {
+      const base = adminBasePath(c.env);
+      const id = Number(c.req.param('id'));
+      if (Number.isInteger(id) && id > 0) {
+        await c.env.DB.prepare('DELETE FROM availability_rules WHERE id = ?').bind(id).run();
+      }
+      return c.redirect(base, 302);
+    });
+  },
+);
 
 async function loadBusyIntervals(
   env: CalendlyBindings,
@@ -165,7 +398,6 @@ app.get('/', async (c) => {
                 <span class="mono">{host.timezone}</span>
               </div>
             </div>
-            <a href="/admin" class="btn btn-sm">Admin</a>
           </header>
 
           <p class="muted" style="margin:0;">
@@ -175,7 +407,7 @@ app.get('/', async (c) => {
           <section class="event-grid" aria-label="Event types">
             {eventTypes.length === 0 ? (
               <div class="card muted">
-                No active event types. Configure your calendar in <a href="/admin">/admin</a>.
+                No active event types right now.
               </div>
             ) : (
               eventTypes.map((et) => (
@@ -427,236 +659,10 @@ app.get('/api/bookings/:id/invite.ics', async (c) => {
   });
 });
 
-app.use('/admin', requireAdmin());
-app.use('/api/admin/*', requireAdmin());
-
-app.get('/admin', async (c) => {
-  const [host, { results: eventTypes }, { results: rules }, { results: bookings }] =
-    await Promise.all([
-      getHostProfile(c.env.DB),
-      c.env.DB.prepare(
-        'SELECT id, slug, name, duration_min, description, meeting_url, is_active FROM event_types ORDER BY id ASC',
-      ).all<EventTypeRow>(),
-      c.env.DB.prepare(
-        'SELECT id, day_of_week, start_time, end_time FROM availability_rules ORDER BY day_of_week ASC, start_time ASC',
-      ).all<AvailabilityRuleRow & { id: number }>(),
-      c.env.DB.prepare(
-        'SELECT id, event_slug, guest_name, guest_email, notes, start_utc, end_utc, status FROM bookings ORDER BY start_utc ASC LIMIT 100',
-      ).all<BookingRow>(),
-    ]);
-
-  const theme = resolveTheme(host.theme ?? c.env.THEME);
-
-  return c.html(
-    <html lang="en">
-      <head>
-        <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>Calendar — Admin</title>
-        <link rel="icon" href={FAVICON_DATA_URI} />
-        <style dangerouslySetInnerHTML={{ __html: getSharedCss(theme) }} />
-        <style
-          dangerouslySetInnerHTML={{
-            __html: `
-          .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; }
-          @media (max-width: 760px) { .grid-2 { grid-template-columns: 1fr; } }
-          .stack { display: grid; gap: 10px; }
-        `,
-          }}
-        />
-      </head>
-      <body>
-        <main class="container" style="max-width:980px;">
-          <header class="topbar">
-            <div>
-              <h1 style="margin:0;font-size:1.25rem;">Calendar Admin</h1>
-              <div class="muted mono" style="font-size:0.8125rem;">
-                {host.name} · {host.timezone}
-              </div>
-            </div>
-            <div class="topbar-actions">
-              <a href="/" class="btn btn-sm">Public Booking Hub</a>
-              <form method="post" action="/admin/logout">
-                <button type="submit" class="btn btn-sm">Log out</button>
-              </form>
-            </div>
-          </header>
-
-          <section class="card" style="margin-bottom:20px;">
-            <h2 style="margin:0 0 12px;font-size:1rem;">Upcoming Bookings</h2>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>When (UTC)</th>
-                    <th>Event</th>
-                    <th>Guest</th>
-                    <th>Status</th>
-                    <th style="text-align:right;">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {bookings.length === 0 ? (
-                    <tr>
-                      <td colspan={5} class="muted">No bookings yet.</td>
-                    </tr>
-                  ) : (
-                    bookings.map((b) => (
-                      <tr key={b.id}>
-                        <td class="mono tnum" style="white-space:nowrap;font-size:0.8125rem;">
-                          {b.start_utc.slice(0, 16).replace('T', ' ')}
-                        </td>
-                        <td class="mono">{b.event_slug}</td>
-                        <td>
-                          <div style="font-weight:600;">{b.guest_name}</div>
-                          <div class="muted" style="font-size:0.75rem;">{b.guest_email}</div>
-                        </td>
-                        <td><span class="badge">{b.status}</span></td>
-                        <td style="text-align:right;">
-                          {b.status === 'confirmed' ? (
-                            <form method="post" action={`/api/admin/bookings/${encodeURIComponent(b.id)}/cancel`}>
-                              <button type="submit" class="btn btn-sm btn-danger">Cancel</button>
-                            </form>
-                          ) : null}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <div class="grid-2">
-            <section class="card">
-              <h2 style="margin:0 0 12px;font-size:1rem;">Event Types</h2>
-              <div class="stack" style="margin-bottom:16px;">
-                {eventTypes.map((et) => (
-                  <div key={et.id} style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:8px;">
-                    <div>
-                      <div style="font-weight:600;">{et.name} <span class="muted mono">({et.duration_min}m)</span></div>
-                      <div class="muted mono" style="font-size:0.75rem;">/{et.slug}</div>
-                    </div>
-                    <form method="post" action={`/api/admin/event-types/${et.id}/toggle`}>
-                      <button type="submit" class="btn btn-sm">
-                        {et.is_active === 1 ? 'Active' : 'Paused'}
-                      </button>
-                    </form>
-                  </div>
-                ))}
-              </div>
-              <form method="post" action="/api/admin/event-types" class="stack">
-                <input name="name" type="text" class="input" placeholder="Event name (e.g. 20-Min Call)" required />
-                <div style="display:grid;grid-template-columns:1fr 110px;gap:8px;">
-                  <input name="slug" type="text" class="input mono" placeholder="20min" required />
-                  <input name="duration_min" type="number" class="input tnum" value="30" min="5" max="240" required />
-                </div>
-                <input name="meeting_url" type="url" class="input mono" placeholder="https://meet.jit.si/..." />
-                <button type="submit" class="btn btn-primary">Add Event Type</button>
-              </form>
-            </section>
-
-            <section class="card">
-              <h2 style="margin:0 0 12px;font-size:1rem;">Weekly Availability ({host.timezone})</h2>
-              <div class="stack" style="margin-bottom:16px;">
-                {rules.map((r) => (
-                  <div key={r.id} style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:6px;font-size:0.875rem;">
-                    <span>{DAY_NAMES[r.day_of_week]}</span>
-                    <span class="mono tnum">{r.start_time} – {r.end_time}</span>
-                    <form method="post" action={`/api/admin/availability/${r.id}/delete`}>
-                      <button type="submit" class="btn btn-sm btn-danger" aria-label="Remove rule">
-                        <Icon name="trash" size={14} />
-                      </button>
-                    </form>
-                  </div>
-                ))}
-              </div>
-              <form method="post" action="/api/admin/availability" style="display:grid;grid-template-columns:1fr 90px 90px auto;gap:8px;align-items:end;">
-                <select name="day_of_week" class="select">
-                  {DAY_NAMES.map((name, idx) => (
-                    <option key={name} value={idx}>{name}</option>
-                  ))}
-                </select>
-                <input name="start_time" type="text" class="input mono" value="09:00" pattern="\d{2}:\d{2}" required />
-                <input name="end_time" type="text" class="input mono" value="17:00" pattern="\d{2}:\d{2}" required />
-                <button type="submit" class="btn btn-primary">Add</button>
-              </form>
-            </section>
-          </div>
-        </main>
-      </body>
-    </html>,
-  );
-});
-
-app.post('/api/admin/bookings/:id/cancel', async (c) => {
-  const id = c.req.param('id');
-  await c.env.DB.prepare("UPDATE bookings SET status = 'cancelled' WHERE id = ?")
-    .bind(id)
-    .run();
-  if ((c.req.header('Accept') ?? '').includes('application/json')) {
-    return c.json({ ok: true });
-  }
-  return c.redirect('/admin', 302);
-});
-
-app.post('/api/admin/event-types', async (c) => {
-  const body = await c.req.parseBody();
-  const name = typeof body.name === 'string' ? body.name.trim() : '';
-  const slug = typeof body.slug === 'string' ? body.slug.trim().toLowerCase().replace(/[^a-z0-9-]/g, '-') : '';
-  const durationMin = Math.max(5, Math.min(240, Number(body.duration_min ?? 30) || 30));
-  const rawUrl = typeof body.meeting_url === 'string' ? body.meeting_url.trim() : '';
-  const meetingUrl = rawUrl ? normalizeSafeHttpUrl(rawUrl) : null;
-
-  if (name && slug) {
-    await c.env.DB.prepare(
-      'INSERT OR REPLACE INTO event_types (slug, name, duration_min, meeting_url, is_active) VALUES (?, ?, ?, ?, 1)',
-    )
-      .bind(slug, name, durationMin, meetingUrl)
-      .run();
-  }
-  return c.redirect('/admin', 302);
-});
-
-app.post('/api/admin/event-types/:id/toggle', async (c) => {
-  const id = Number(c.req.param('id'));
-  if (Number.isInteger(id) && id > 0) {
-    await c.env.DB.prepare(
-      'UPDATE event_types SET is_active = CASE WHEN is_active = 1 THEN 0 ELSE 1 END WHERE id = ?',
-    )
-      .bind(id)
-      .run();
-  }
-  return c.redirect('/admin', 302);
-});
-
-app.post('/api/admin/availability', async (c) => {
-  const body = await c.req.parseBody();
-  const day = Number(body.day_of_week);
-  const start = typeof body.start_time === 'string' ? body.start_time.trim() : '';
-  const end = typeof body.end_time === 'string' ? body.end_time.trim() : '';
-  if (Number.isInteger(day) && day >= 0 && day <= 6 && /^\d{2}:\d{2}$/.test(start) && /^\d{2}:\d{2}$/.test(end)) {
-    await c.env.DB.prepare(
-      'INSERT INTO availability_rules (day_of_week, start_time, end_time) VALUES (?, ?, ?)',
-    )
-      .bind(day, start, end)
-      .run();
-  }
-  return c.redirect('/admin', 302);
-});
-
-app.post('/api/admin/availability/:id/delete', async (c) => {
-  const id = Number(c.req.param('id'));
-  if (Number.isInteger(id) && id > 0) {
-    await c.env.DB.prepare('DELETE FROM availability_rules WHERE id = ?').bind(id).run();
-  }
-  return c.redirect('/admin', 302);
-});
-
 // Public 2-column event booking page (`/:slug`)
 app.get('/:slug', async (c) => {
   const slug = c.req.param('slug');
-  if (slug === 'favicon.ico' || slug === 'robots.txt') return c.notFound();
+  if (slug === 'favicon.ico' || slug === 'robots.txt' || slug === 'admin') return c.notFound();
 
   const [host, eventType] = await Promise.all([
     getHostProfile(c.env.DB),

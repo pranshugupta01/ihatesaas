@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import {
-  registerAdminAuthRoutes,
-  requireAdmin,
+  adminBasePath,
+  mountAdminArea,
   type AdminAuthBindings,
 } from '../../_shared/auth.js';
 import { Icon } from '../../_shared/icons.js';
@@ -77,10 +77,187 @@ function escapeCsvCell(raw: unknown): string {
   return str;
 }
 
-registerAdminAuthRoutes(app, {
-  appTitle: 'Forms',
-  getTheme: (c) => c.env.THEME ?? 'midnight-dark',
-});
+mountAdminArea(
+  app,
+  {
+    appTitle: 'Forms',
+    getTheme: (c) => c.env.THEME ?? 'midnight-dark',
+  },
+  (adminApp) => {
+    adminApp.get('/', async (c) => {
+      const base = adminBasePath(c.env);
+      const theme = resolveTheme(c.env.THEME);
+      const { results: forms } = await c.env.DB.prepare(
+        'SELECT id, slug, title, description, theme, fields_json, created_at FROM forms ORDER BY created_at DESC',
+      ).all<FormRow>();
+
+      const selectedSlug = c.req.query('form') ?? forms[0]?.slug ?? '';
+      const activeForm = forms.find((f) => f.slug === selectedSlug) ?? forms[0] ?? null;
+      const fields = activeForm ? parseFields(activeForm.fields_json) : [];
+
+      const responses = activeForm
+        ? (
+            await c.env.DB.prepare(
+              'SELECT id, form_id, answers_json, submitted_at FROM responses WHERE form_id = ? ORDER BY submitted_at DESC LIMIT 200',
+            )
+              .bind(activeForm.id)
+              .all<ResponseRow>()
+          ).results
+        : [];
+
+      return c.html(
+        <html lang="en">
+          <head>
+            <meta charset="utf-8" />
+            <meta name="viewport" content="width=device-width, initial-scale=1" />
+            <title>Forms — Admin</title>
+            <link rel="icon" href={FAVICON_DATA_URI} />
+            <style dangerouslySetInnerHTML={{ __html: getSharedCss(theme) }} />
+          </head>
+          <body>
+            <main class="container" style="max-width:1024px;">
+              <header class="topbar">
+                <div>
+                  <h1 style="margin:0;font-size:1.25rem;">Forms Admin</h1>
+                  <div class="muted tnum" style="font-size:0.8125rem;">
+                    {forms.length} form(s) · {responses.length} submission(s) shown
+                  </div>
+                </div>
+                <div class="topbar-actions">
+                  {activeForm ? (
+                    <>
+                      <a href={`/f/${encodeURIComponent(activeForm.slug)}`} class="btn btn-sm">
+                        <Icon name="arrow-up-right" size={14} /> Open Form
+                      </a>
+                      <a
+                        href={`${base}/api/forms/${encodeURIComponent(activeForm.slug)}/export.csv`}
+                        class="btn btn-sm btn-primary"
+                      >
+                        <Icon name="download" size={14} /> Export CSV
+                      </a>
+                    </>
+                  ) : null}
+                  <form method="post" action={`${base}/logout`}>
+                    <button type="submit" class="btn btn-sm">Log out</button>
+                  </form>
+                </div>
+              </header>
+
+              {forms.length > 1 ? (
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;">
+                  {forms.map((f) => (
+                    <a
+                      key={f.id}
+                      href={`${base}?form=${encodeURIComponent(f.slug)}`}
+                      class={`btn btn-sm ${activeForm?.id === f.id ? 'btn-primary' : ''}`}
+                    >
+                      {f.title}
+                    </a>
+                  ))}
+                </div>
+              ) : null}
+
+              <section class="card">
+                <h2 style="margin:0 0 12px;font-size:1rem;">
+                  {activeForm ? `${activeForm.title} — Submissions` : 'No Forms'}
+                </h2>
+                {activeForm ? (
+                  <div class="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Submitted</th>
+                          {fields.map((f) => (
+                            <th key={f.id}>{f.title}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {responses.length === 0 ? (
+                          <tr>
+                            <td colspan={fields.length + 1} class="muted">
+                              No submissions yet.
+                            </td>
+                          </tr>
+                        ) : (
+                          responses.map((r) => {
+                            let ans: Record<string, unknown> = {};
+                            try {
+                              ans = JSON.parse(r.answers_json) as Record<string, unknown>;
+                            } catch {
+                              ans = {};
+                            }
+                            return (
+                              <tr key={r.id}>
+                                <td class="mono muted tnum" style="white-space:nowrap;font-size:0.75rem;">
+                                  {r.submitted_at.slice(0, 19).replace('T', ' ')}
+                                </td>
+                                {fields.map((f) => (
+                                  <td key={f.id}>{String(ans[f.id] ?? '')}</td>
+                                ))}
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : null}
+              </section>
+            </main>
+          </body>
+        </html>,
+      );
+    });
+
+    adminApp.get('/api/forms/:slug/export.csv', async (c) => {
+      const slug = c.req.param('slug');
+      const form = await c.env.DB.prepare(
+        'SELECT id, slug, fields_json FROM forms WHERE slug = ?',
+      )
+        .bind(slug)
+        .first<FormRow>();
+
+      if (!form) {
+        return c.json({ error: 'Form not found' }, 404);
+      }
+
+      const fields = parseFields(form.fields_json);
+      const { results: responses } = await c.env.DB.prepare(
+        'SELECT id, answers_json, submitted_at FROM responses WHERE form_id = ? ORDER BY submitted_at DESC',
+      )
+        .bind(form.id)
+        .all<ResponseRow>();
+
+      const headerRow = ['id', 'submitted_at', ...fields.map((f) => f.title)]
+        .map(escapeCsvCell)
+        .join(',');
+
+      const dataRows = responses.map((r) => {
+        let ans: Record<string, unknown> = {};
+        try {
+          ans = JSON.parse(r.answers_json) as Record<string, unknown>;
+        } catch {
+          ans = {};
+        }
+        return [r.id, r.submitted_at, ...fields.map((f) => ans[f.id] ?? '')]
+          .map(escapeCsvCell)
+          .join(',');
+      });
+
+      const safeSlug = form.slug.replace(/[^a-zA-Z0-9._-]/g, '-') || 'form';
+      const csv = [headerRow, ...dataRows].join('\r\n') + '\r\n';
+      return new Response(csv, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${safeSlug}-responses.csv"`,
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    });
+  },
+);
 
 app.get('/', async (c) => {
   const { results: forms } = await c.env.DB.prepare(
@@ -105,7 +282,6 @@ app.get('/', async (c) => {
         <main class="container" style="max-width:640px;">
           <header class="topbar">
             <h1 style="margin:0;font-size:1.25rem;">Forms</h1>
-            <a href="/admin" class="btn btn-sm">Admin</a>
           </header>
           {forms.length === 0 ? (
             <div class="card muted">No forms found.</div>
@@ -588,181 +764,6 @@ app.post('/api/f/:slug/submit', async (c) => {
   }
 
   return c.json({ ok: true, id: responseId, submittedAt }, 201);
-});
-
-app.use('/admin', requireAdmin());
-app.use('/api/admin/*', requireAdmin());
-
-app.get('/admin', async (c) => {
-  const theme = resolveTheme(c.env.THEME);
-  const { results: forms } = await c.env.DB.prepare(
-    'SELECT id, slug, title, description, theme, fields_json, created_at FROM forms ORDER BY created_at DESC',
-  ).all<FormRow>();
-
-  const selectedSlug = c.req.query('form') ?? forms[0]?.slug ?? '';
-  const activeForm = forms.find((f) => f.slug === selectedSlug) ?? forms[0] ?? null;
-  const fields = activeForm ? parseFields(activeForm.fields_json) : [];
-
-  const responses = activeForm
-    ? (
-        await c.env.DB.prepare(
-          'SELECT id, form_id, answers_json, submitted_at FROM responses WHERE form_id = ? ORDER BY submitted_at DESC LIMIT 200',
-        )
-          .bind(activeForm.id)
-          .all<ResponseRow>()
-      ).results
-    : [];
-
-  return c.html(
-    <html lang="en">
-      <head>
-        <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>Forms — Admin</title>
-        <link rel="icon" href={FAVICON_DATA_URI} />
-        <style dangerouslySetInnerHTML={{ __html: getSharedCss(theme) }} />
-      </head>
-      <body>
-        <main class="container" style="max-width:1024px;">
-          <header class="topbar">
-            <div>
-              <h1 style="margin:0;font-size:1.25rem;">Forms Admin</h1>
-              <div class="muted tnum" style="font-size:0.8125rem;">
-                {forms.length} form(s) · {responses.length} submission(s) shown
-              </div>
-            </div>
-            <div class="topbar-actions">
-              {activeForm ? (
-                <>
-                  <a href={`/f/${encodeURIComponent(activeForm.slug)}`} class="btn btn-sm">
-                    <Icon name="arrow-up-right" size={14} /> Open Form
-                  </a>
-                  <a
-                    href={`/api/admin/forms/${encodeURIComponent(activeForm.slug)}/export.csv`}
-                    class="btn btn-sm btn-primary"
-                  >
-                    <Icon name="download" size={14} /> Export CSV
-                  </a>
-                </>
-              ) : null}
-              <form method="post" action="/admin/logout">
-                <button type="submit" class="btn btn-sm">Log out</button>
-              </form>
-            </div>
-          </header>
-
-          {forms.length > 1 ? (
-            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;">
-              {forms.map((f) => (
-                <a
-                  key={f.id}
-                  href={`/admin?form=${encodeURIComponent(f.slug)}`}
-                  class={`btn btn-sm ${activeForm?.id === f.id ? 'btn-primary' : ''}`}
-                >
-                  {f.title}
-                </a>
-              ))}
-            </div>
-          ) : null}
-
-          <section class="card">
-            <h2 style="margin:0 0 12px;font-size:1rem;">
-              {activeForm ? `${activeForm.title} — Submissions` : 'No Forms'}
-            </h2>
-            {activeForm ? (
-              <div class="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Submitted</th>
-                      {fields.map((f) => (
-                        <th key={f.id}>{f.title}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {responses.length === 0 ? (
-                      <tr>
-                        <td colspan={fields.length + 1} class="muted">
-                          No submissions yet.
-                        </td>
-                      </tr>
-                    ) : (
-                      responses.map((r) => {
-                        let ans: Record<string, unknown> = {};
-                        try {
-                          ans = JSON.parse(r.answers_json) as Record<string, unknown>;
-                        } catch {
-                          ans = {};
-                        }
-                        return (
-                          <tr key={r.id}>
-                            <td class="mono muted tnum" style="white-space:nowrap;font-size:0.75rem;">
-                              {r.submitted_at.slice(0, 19).replace('T', ' ')}
-                            </td>
-                            {fields.map((f) => (
-                              <td key={f.id}>{String(ans[f.id] ?? '')}</td>
-                            ))}
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            ) : null}
-          </section>
-        </main>
-      </body>
-    </html>,
-  );
-});
-
-app.get('/api/admin/forms/:slug/export.csv', async (c) => {
-  const slug = c.req.param('slug');
-  const form = await c.env.DB.prepare(
-    'SELECT id, slug, fields_json FROM forms WHERE slug = ?',
-  )
-    .bind(slug)
-    .first<FormRow>();
-
-  if (!form) {
-    return c.json({ error: 'Form not found' }, 404);
-  }
-
-  const fields = parseFields(form.fields_json);
-  const { results: responses } = await c.env.DB.prepare(
-    'SELECT id, answers_json, submitted_at FROM responses WHERE form_id = ? ORDER BY submitted_at DESC',
-  )
-    .bind(form.id)
-    .all<ResponseRow>();
-
-  const headerRow = ['id', 'submitted_at', ...fields.map((f) => f.title)]
-    .map(escapeCsvCell)
-    .join(',');
-
-  const dataRows = responses.map((r) => {
-    let ans: Record<string, unknown> = {};
-    try {
-      ans = JSON.parse(r.answers_json) as Record<string, unknown>;
-    } catch {
-      ans = {};
-    }
-    return [r.id, r.submitted_at, ...fields.map((f) => ans[f.id] ?? '')]
-      .map(escapeCsvCell)
-      .join(',');
-  });
-
-  const safeSlug = form.slug.replace(/[^a-zA-Z0-9._-]/g, '-') || 'form';
-  const csv = [headerRow, ...dataRows].join('\r\n') + '\r\n';
-  return new Response(csv, {
-    status: 200,
-    headers: {
-      'Content-Type': 'text/csv; charset=utf-8',
-      'Content-Disposition': `attachment; filename="${safeSlug}-responses.csv"`,
-      'X-Content-Type-Options': 'nosniff',
-    },
-  });
 });
 
 export default app;

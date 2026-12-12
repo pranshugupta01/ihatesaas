@@ -47,6 +47,7 @@ describe('templates/linktree', () => {
     const html = await home.text();
     expect(html).toContain('Alex Rivera');
     expect(html).toContain('/go/1');
+    expect(html).not.toContain('Manage links');
 
     const redirect = await linktreeApp.request(
       '/go/1',
@@ -92,6 +93,54 @@ describe('templates/linktree', () => {
       env,
     );
     expect(badUrl.status).toBe(400);
+  });
+
+  it('enforces stealth ADMIN_PATH (404 on /admin) and allows profile editing', async () => {
+    const data = await linktreeAdapter.extract({
+      demo: true,
+      theme: 'midnight-dark',
+      outDir: '/tmp/lt-stealth',
+    });
+    const { d1 } = createSqliteD1Shim([
+      initSql('linktree'),
+      linktreeAdapter.toSeedSql(data),
+    ]);
+    const env = { DB: d1, ADMIN_TOKEN, ADMIN_PATH: 'studio-9x2k' };
+
+    const hiddenAdmin = await linktreeApp.request('/admin', {}, env);
+    expect(hiddenAdmin.status).toBe(404);
+
+    const hiddenApi = await linktreeApp.request('/api/admin/links', { method: 'POST' }, env);
+    expect(hiddenApi.status).toBe(404);
+
+    const stealthUnauth = await linktreeApp.request('/studio-9x2k', {}, env);
+    expect(stealthUnauth.status).toBe(302);
+    expect(stealthUnauth.headers.get('location')).toBe('/studio-9x2k/login');
+
+    const updateProfile = await linktreeApp.request(
+      '/studio-9x2k/api/profile',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${ADMIN_TOKEN}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          title: 'Pranshu Gupta',
+          handle: '@pranshu',
+          bio: 'Shipping fast',
+          theme: 'minimal-light',
+        }),
+      },
+      env,
+    );
+    expect(updateProfile.status).toBe(200);
+
+    const updatedHome = await linktreeApp.request('/', {}, env);
+    const updatedHtml = await updatedHome.text();
+    expect(updatedHtml).toContain('Pranshu Gupta');
+    expect(updatedHtml).toContain('@pranshu');
+    expect(updatedHtml).toContain('Shipping fast');
   });
 });
 

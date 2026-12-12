@@ -1,11 +1,32 @@
-import type { Context, Hono, MiddlewareHandler } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { FAVICON_DATA_URI, getSharedCss, resolveTheme } from './themes.js';
 
 export const ADMIN_COOKIE_NAME = 'ihatesaas_admin';
+const RESERVED_ADMIN_SLUGS = new Set([
+  'api',
+  'go',
+  'f',
+  'avatar',
+  'favicon.ico',
+  'robots.txt',
+]);
 
 export interface AdminAuthBindings {
   ADMIN_TOKEN?: string;
+  ADMIN_PATH?: string;
+}
+
+export function resolveAdminBasePath(env?: AdminAuthBindings): string {
+  const raw = (env?.ADMIN_PATH ?? '').trim().replace(/^\/+|\/+$/g, '').toLowerCase();
+  if (raw && /^[a-z0-9][a-z0-9_-]{1,47}$/.test(raw) && !RESERVED_ADMIN_SLUGS.has(raw)) {
+    return raw;
+  }
+  return 'admin';
+}
+
+export function adminBasePath(env?: AdminAuthBindings): string {
+  return `/${resolveAdminBasePath(env)}`;
 }
 
 /**
@@ -94,7 +115,7 @@ export function requireAdmin<
     const acceptsJson = (c.req.header('Accept') ?? '').includes('application/json');
 
     if (c.req.method === 'GET' && !isApi && !acceptsJson) {
-      return c.redirect('/admin/login', 302);
+      return c.redirect(`${adminBasePath(c.env)}/login`, 302);
     }
 
     return c.json({ error: 'Unauthorized' }, 401);
@@ -104,6 +125,7 @@ export function requireAdmin<
 function AdminLoginPage(props: {
   appTitle: string;
   theme: string;
+  adminBase: string;
   errorMessage?: string;
 }) {
   const css = getSharedCss(props.theme);
@@ -135,15 +157,15 @@ function AdminLoginPage(props: {
               {props.appTitle} Admin
             </h1>
             <p class="muted login-sub">
-              Enter your <span class="mono">ADMIN_TOKEN</span> from{' '}
-              <span class="mono">.dev.vars</span> or Cloudflare secrets.
+              Enter your admin password (shown in your terminal during setup or saved in{' '}
+              <span class="mono">.dev.vars</span>).
             </p>
             {props.errorMessage ? (
               <p class="alert-error" role="alert">
                 {props.errorMessage}
               </p>
             ) : null}
-            <form method="post" action="/admin/login" class="form-stack">
+            <form method="post" action={`${props.adminBase}/login`} class="form-stack">
               <div>
                 <label class="label" for="admin-token">
                   Admin Token
@@ -186,8 +208,9 @@ export function registerAdminAuthRoutes<
   };
 
   app.get('/admin/login', async (c) => {
+    const base = adminBasePath(c.env);
     if (isAdminRequest(c)) {
-      return c.redirect('/admin', 302);
+      return c.redirect(base, 302);
     }
     const theme = await resolve(c);
     const hasError = c.req.query('error') === '1';
@@ -195,12 +218,14 @@ export function registerAdminAuthRoutes<
       <AdminLoginPage
         appTitle={options.appTitle}
         theme={theme}
+        adminBase={base}
         errorMessage={hasError ? 'Invalid admin token.' : undefined}
       />,
     );
   });
 
   app.post('/admin/login', async (c) => {
+    const base = adminBasePath(c.env);
     const theme = await resolve(c);
     const body = await c.req.parseBody();
     const token = typeof body.token === 'string' ? body.token.trim() : '';
@@ -211,6 +236,7 @@ export function registerAdminAuthRoutes<
         <AdminLoginPage
           appTitle={options.appTitle}
           theme={theme}
+          adminBase={base}
           errorMessage="Invalid admin token."
         />,
         401,
@@ -225,16 +251,124 @@ export function registerAdminAuthRoutes<
       path: '/',
       maxAge: 60 * 60 * 24 * 7,
     });
-    return c.redirect('/admin', 302);
+    return c.redirect(base, 302);
   });
 
   app.post('/admin/logout', (c) => {
+    const base = adminBasePath(c.env);
     const isHttps = new URL(c.req.url).protocol === 'https:';
     deleteCookie(c, ADMIN_COOKIE_NAME, {
       path: '/',
       secure: isHttps,
       sameSite: 'Lax',
     });
-    return c.redirect('/admin/login', 302);
+    return c.redirect(`${base}/login`, 302);
+  });
+}
+
+export function mountAdminArea<
+  E extends { Bindings: AdminAuthBindings },
+>(
+  mainApp: Hono<E>,
+  options: {
+    appTitle: string;
+    getTheme?: (c: Context<E>) => Promise<string | null> | string | null;
+  },
+  registerRoutes: (adminApp: Hono<E>) => void,
+): void {
+  const adminApp = new Hono<E>();
+  const resolve = async (c: Context<E>) => {
+    const raw = options.getTheme ? await options.getTheme(c) : null;
+    return resolveTheme(raw);
+  };
+
+  adminApp.get('/login', async (c) => {
+    const base = adminBasePath(c.env);
+    if (isAdminRequest(c)) {
+      return c.redirect(base, 302);
+    }
+    const theme = await resolve(c);
+    const hasError = c.req.query('error') === '1';
+    return c.html(
+      <AdminLoginPage
+        appTitle={options.appTitle}
+        theme={theme}
+        adminBase={base}
+        errorMessage={hasError ? 'Invalid admin token.' : undefined}
+      />,
+    );
+  });
+
+  adminApp.post('/login', async (c) => {
+    const base = adminBasePath(c.env);
+    const theme = await resolve(c);
+    const body = await c.req.parseBody();
+    const token = typeof body.token === 'string' ? body.token.trim() : '';
+    const expected = c.env.ADMIN_TOKEN ?? '';
+
+    if (!expected || !timingSafeEqualStrings(token, expected)) {
+      return c.html(
+        <AdminLoginPage
+          appTitle={options.appTitle}
+          theme={theme}
+          adminBase={base}
+          errorMessage="Invalid admin token."
+        />,
+        401,
+      );
+    }
+
+    const isHttps = new URL(c.req.url).protocol === 'https:';
+    setCookie(c, ADMIN_COOKIE_NAME, token, {
+      httpOnly: true,
+      sameSite: 'Lax',
+      secure: isHttps,
+      path: '/',
+      maxAge: 60 * 60 * 24 * 7,
+    });
+    return c.redirect(base, 302);
+  });
+
+  adminApp.post('/logout', (c) => {
+    const base = adminBasePath(c.env);
+    const isHttps = new URL(c.req.url).protocol === 'https:';
+    deleteCookie(c, ADMIN_COOKIE_NAME, {
+      path: '/',
+      secure: isHttps,
+      sameSite: 'Lax',
+    });
+    return c.redirect(`${base}/login`, 302);
+  });
+
+  adminApp.use('/', requireAdmin());
+  adminApp.use('/api/*', requireAdmin());
+  registerRoutes(adminApp);
+
+  mainApp.all('*', async (c, next) => {
+    const baseSlug = resolveAdminBasePath(c.env);
+    const prefix = `/${baseSlug}`;
+    const url = new URL(c.req.url);
+
+    let subPath: string | null = null;
+    if (url.pathname === prefix || url.pathname.startsWith(`${prefix}/`)) {
+      subPath = url.pathname.slice(prefix.length) || '/';
+    } else if (baseSlug === 'admin' && url.pathname.startsWith('/api/admin/')) {
+      subPath = `/api/${url.pathname.slice('/api/admin/'.length)}`;
+    }
+
+    if (subPath !== null) {
+      const rewrittenUrl = new URL(c.req.url);
+      rewrittenUrl.pathname = subPath;
+      const req = new Request(rewrittenUrl.toString(), c.req.raw);
+      let execCtx: Parameters<typeof adminApp.fetch>[2];
+      try {
+        execCtx = c.executionCtx as Parameters<typeof adminApp.fetch>[2];
+      } catch {
+        execCtx = undefined;
+      }
+      return adminApp.fetch(req, c.env, execCtx);
+    }
+
+    await next();
   });
 }

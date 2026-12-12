@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import {
-  registerAdminAuthRoutes,
-  requireAdmin,
+  adminBasePath,
+  mountAdminArea,
   type AdminAuthBindings,
 } from '../../_shared/auth.js';
 import { Icon } from '../../_shared/icons.js';
@@ -36,10 +36,202 @@ interface DailyCheckAgg {
 const MAX_MONITORS = 40;
 const app = new Hono<{ Bindings: UptimeBindings }>();
 
-registerAdminAuthRoutes(app, {
-  appTitle: 'Status',
-  getTheme: (c) => c.env.THEME ?? 'midnight-dark',
-});
+mountAdminArea(
+  app,
+  {
+    appTitle: 'Status',
+    getTheme: (c) => c.env.THEME ?? 'midnight-dark',
+  },
+  (adminApp) => {
+    adminApp.get('/', async (c) => {
+      const base = adminBasePath(c.env);
+      const theme = resolveTheme(c.env.THEME);
+      const { results: monitors } = await c.env.DB.prepare(
+        'SELECT id, name, url, expected_status, keyword, last_status, last_latency_ms, last_checked_at FROM monitors ORDER BY id ASC',
+      ).all<MonitorRow>();
+      const errorMsg = c.req.query('error');
+
+      return c.html(
+        <html lang="en">
+          <head>
+            <meta charset="utf-8" />
+            <meta name="viewport" content="width=device-width, initial-scale=1" />
+            <title>Uptime Monitor — Admin</title>
+            <link rel="icon" href={FAVICON_DATA_URI} />
+            <style dangerouslySetInnerHTML={{ __html: getSharedCss(theme) }} />
+            <style
+              dangerouslySetInnerHTML={{
+                __html: `
+              .add-grid { display: grid; gap: 12px; grid-template-columns: 1.2fr 2fr 0.7fr 1fr auto; align-items: end; }
+              @media (max-width: 780px) { .add-grid { grid-template-columns: 1fr; } }
+            `,
+              }}
+            />
+          </head>
+          <body>
+            <main class="container" style="max-width:960px;">
+              <header class="topbar">
+                <div>
+                  <h1 style="margin:0;font-size:1.25rem;">Uptime Monitor Admin</h1>
+                  <div class="muted tnum" style="font-size:0.8125rem;">
+                    {monitors.length} / {MAX_MONITORS} monitors (1-minute Cron trigger)
+                  </div>
+                </div>
+                <div class="topbar-actions">
+                  <form method="post" action={`${base}/api/check`}>
+                    <button type="submit" class="btn btn-sm btn-primary">
+                      <Icon name="activity" size={14} /> Run Check Now
+                    </button>
+                  </form>
+                  <a href="/" class="btn btn-sm">Status Page</a>
+                  <form method="post" action={`${base}/logout`}>
+                    <button type="submit" class="btn btn-sm">Log out</button>
+                  </form>
+                </div>
+              </header>
+
+              {errorMsg ? (
+                <p class="alert-error" role="alert" style="margin-bottom:16px;">
+                  {errorMsg}
+                </p>
+              ) : null}
+
+              <section class="card" style="margin-bottom:20px;" aria-labelledby="add-mon-heading">
+                <h2 id="add-mon-heading" style="margin:0 0 14px;font-size:1rem;">Add HTTP Monitor</h2>
+                <form method="post" action={`${base}/api/monitors`} class="add-grid">
+                  <div>
+                    <label class="label" for="mon-name">Name</label>
+                    <input id="mon-name" name="name" type="text" class="input" placeholder="API Gateway" required />
+                  </div>
+                  <div>
+                    <label class="label" for="mon-url">URL</label>
+                    <input id="mon-url" name="url" type="url" class="input mono" placeholder="https://api.example.com/health" required />
+                  </div>
+                  <div>
+                    <label class="label" for="mon-status">Status</label>
+                    <input id="mon-status" name="expected_status" type="number" class="input tnum" value="200" min="100" max="599" />
+                  </div>
+                  <div>
+                    <label class="label" for="mon-kw">Keyword (opt)</label>
+                    <input id="mon-kw" name="keyword" type="text" class="input" placeholder="ok" />
+                  </div>
+                  <button type="submit" class="btn btn-primary">
+                    <Icon name="plus" size={16} /> Add
+                  </button>
+                </form>
+              </section>
+
+              <section class="card">
+                <h2 style="margin:0 0 12px;font-size:1rem;">Configured Monitors</h2>
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Name</th>
+                        <th>URL</th>
+                        <th>Status</th>
+                        <th>Latency</th>
+                        <th style="text-align:right;">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {monitors.length === 0 ? (
+                        <tr>
+                          <td colspan={5} class="muted">No monitors yet.</td>
+                        </tr>
+                      ) : (
+                        monitors.map((m) => (
+                          <tr key={m.id}>
+                            <td style="font-weight:600;">{m.name}</td>
+                            <td class="mono muted" style="font-size:0.8125rem;">{m.url}</td>
+                            <td><span class="badge">{m.last_status}</span></td>
+                            <td class="tnum mono muted">
+                              {m.last_latency_ms !== null ? `${m.last_latency_ms}ms` : '—'}
+                            </td>
+                            <td style="text-align:right;">
+                              <form method="post" action={`${base}/api/monitors/${m.id}/delete`}>
+                                <button type="submit" class="btn btn-sm btn-danger" aria-label={`Delete ${m.name}`}>
+                                  <Icon name="trash" size={14} />
+                                </button>
+                              </form>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </main>
+          </body>
+        </html>,
+      );
+    });
+
+    adminApp.post('/api/monitors', async (c) => {
+      const base = adminBasePath(c.env);
+      const isJson = (c.req.header('Content-Type') ?? '').includes('application/json');
+      const body = isJson
+        ? ((await c.req.json()) as Record<string, unknown>)
+        : await c.req.parseBody();
+
+      const countRow = await c.env.DB.prepare('SELECT COUNT(*) AS cnt FROM monitors').first<{ cnt: number }>();
+      if ((countRow?.cnt ?? 0) >= MAX_MONITORS) {
+        return isJson
+          ? c.json({ error: `Maximum ${MAX_MONITORS} monitors allowed per Worker.` }, 400)
+          : c.redirect(`${base}?error=Maximum+40+monitors+reached`, 302);
+      }
+
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
+      const safeUrl = normalizeSafeHttpUrl(rawUrl);
+      if (!name || !safeUrl) {
+        return isJson
+          ? c.json({ error: 'Valid name and http/https url required.' }, 400)
+          : c.redirect(`${base}?error=Valid+name+and+http%2Fhttps+URL+required`, 302);
+      }
+
+      const rawStatus = Number(body.expected_status ?? 200);
+      const expectedStatus =
+        Number.isInteger(rawStatus) && rawStatus >= 100 && rawStatus <= 599 ? rawStatus : 200;
+      const keyword = typeof body.keyword === 'string' && body.keyword.trim() ? body.keyword.trim() : null;
+
+      const res = await c.env.DB.prepare(
+        'INSERT INTO monitors (name, url, expected_status, keyword) VALUES (?, ?, ?, ?)',
+      )
+        .bind(name, safeUrl, expectedStatus, keyword)
+        .run();
+
+      if (isJson) {
+        return c.json({ ok: true, id: res.meta.last_row_id }, 201);
+      }
+      return c.redirect(base, 302);
+    });
+
+    adminApp.post('/api/monitors/:id/delete', async (c) => {
+      const base = adminBasePath(c.env);
+      const id = Number(c.req.param('id'));
+      if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Invalid ID' }, 400);
+      await c.env.DB.batch([
+        c.env.DB.prepare('DELETE FROM checks WHERE monitor_id = ?').bind(id),
+        c.env.DB.prepare('DELETE FROM monitors WHERE id = ?').bind(id),
+      ]);
+      if ((c.req.header('Accept') ?? '').includes('application/json')) {
+        return c.json({ ok: true });
+      }
+      return c.redirect(base, 302);
+    });
+
+    adminApp.post('/api/check', async (c) => {
+      const base = adminBasePath(c.env);
+      const result = await runMonitorChecks(c.env);
+      if ((c.req.header('Accept') ?? '').includes('application/json')) {
+        return c.json({ ok: true, ...result });
+      }
+      return c.redirect(base, 302);
+    });
+  },
+);
 
 export async function runMonitorChecks(env: UptimeBindings): Promise<{
   checked: number;
@@ -293,7 +485,6 @@ app.get('/', async (c) => {
             </div>
             <div class="topbar-actions">
               <a href="/api/status.json" class="btn btn-sm mono">status.json</a>
-              <a href="/admin" class="btn btn-sm">Admin</a>
             </div>
           </header>
 
@@ -310,7 +501,7 @@ app.get('/', async (c) => {
           <section class="monitor-list" aria-label="Monitors">
             {data.monitors.length === 0 ? (
               <div class="card muted">
-                No monitors configured. Add endpoints in <a href="/admin">/admin</a>.
+                No monitors configured yet.
               </div>
             ) : (
               data.monitors.map((m) => {
@@ -386,193 +577,6 @@ app.get('/api/status.json', async (c) => {
       lastCheckedAt: m.last_checked_at,
     })),
   });
-});
-
-app.use('/admin', requireAdmin());
-app.use('/api/admin/*', requireAdmin());
-
-app.get('/admin', async (c) => {
-  const theme = resolveTheme(c.env.THEME);
-  const { results: monitors } = await c.env.DB.prepare(
-    'SELECT id, name, url, expected_status, keyword, last_status, last_latency_ms, last_checked_at FROM monitors ORDER BY id ASC',
-  ).all<MonitorRow>();
-  const errorMsg = c.req.query('error');
-
-  return c.html(
-    <html lang="en">
-      <head>
-        <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>Uptime Monitor — Admin</title>
-        <link rel="icon" href={FAVICON_DATA_URI} />
-        <style dangerouslySetInnerHTML={{ __html: getSharedCss(theme) }} />
-        <style
-          dangerouslySetInnerHTML={{
-            __html: `
-          .add-grid { display: grid; gap: 12px; grid-template-columns: 1.2fr 2fr 0.7fr 1fr auto; align-items: end; }
-          @media (max-width: 780px) { .add-grid { grid-template-columns: 1fr; } }
-        `,
-          }}
-        />
-      </head>
-      <body>
-        <main class="container" style="max-width:960px;">
-          <header class="topbar">
-            <div>
-              <h1 style="margin:0;font-size:1.25rem;">Uptime Monitor Admin</h1>
-              <div class="muted tnum" style="font-size:0.8125rem;">
-                {monitors.length} / {MAX_MONITORS} monitors (1-minute Cron trigger)
-              </div>
-            </div>
-            <div class="topbar-actions">
-              <form method="post" action="/api/admin/check">
-                <button type="submit" class="btn btn-sm btn-primary">
-                  <Icon name="activity" size={14} /> Run Check Now
-                </button>
-              </form>
-              <a href="/" class="btn btn-sm">Status Page</a>
-              <form method="post" action="/admin/logout">
-                <button type="submit" class="btn btn-sm">Log out</button>
-              </form>
-            </div>
-          </header>
-
-          {errorMsg ? (
-            <p class="alert-error" role="alert" style="margin-bottom:16px;">
-              {errorMsg}
-            </p>
-          ) : null}
-
-          <section class="card" style="margin-bottom:20px;" aria-labelledby="add-mon-heading">
-            <h2 id="add-mon-heading" style="margin:0 0 14px;font-size:1rem;">Add HTTP Monitor</h2>
-            <form method="post" action="/api/admin/monitors" class="add-grid">
-              <div>
-                <label class="label" for="mon-name">Name</label>
-                <input id="mon-name" name="name" type="text" class="input" placeholder="API Gateway" required />
-              </div>
-              <div>
-                <label class="label" for="mon-url">URL</label>
-                <input id="mon-url" name="url" type="url" class="input mono" placeholder="https://api.example.com/health" required />
-              </div>
-              <div>
-                <label class="label" for="mon-status">Status</label>
-                <input id="mon-status" name="expected_status" type="number" class="input tnum" value="200" min="100" max="599" />
-              </div>
-              <div>
-                <label class="label" for="mon-kw">Keyword (opt)</label>
-                <input id="mon-kw" name="keyword" type="text" class="input" placeholder="ok" />
-              </div>
-              <button type="submit" class="btn btn-primary">
-                <Icon name="plus" size={16} /> Add
-              </button>
-            </form>
-          </section>
-
-          <section class="card">
-            <h2 style="margin:0 0 12px;font-size:1rem;">Configured Monitors</h2>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>URL</th>
-                    <th>Status</th>
-                    <th>Latency</th>
-                    <th style="text-align:right;">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {monitors.length === 0 ? (
-                    <tr>
-                      <td colspan={5} class="muted">No monitors yet.</td>
-                    </tr>
-                  ) : (
-                    monitors.map((m) => (
-                      <tr key={m.id}>
-                        <td style="font-weight:600;">{m.name}</td>
-                        <td class="mono muted" style="font-size:0.8125rem;">{m.url}</td>
-                        <td><span class="badge">{m.last_status}</span></td>
-                        <td class="tnum mono muted">
-                          {m.last_latency_ms !== null ? `${m.last_latency_ms}ms` : '—'}
-                        </td>
-                        <td style="text-align:right;">
-                          <form method="post" action={`/api/admin/monitors/${m.id}/delete`}>
-                            <button type="submit" class="btn btn-sm btn-danger" aria-label={`Delete ${m.name}`}>
-                              <Icon name="trash" size={14} />
-                            </button>
-                          </form>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        </main>
-      </body>
-    </html>,
-  );
-});
-
-app.post('/api/admin/monitors', async (c) => {
-  const isJson = (c.req.header('Content-Type') ?? '').includes('application/json');
-  const body = isJson
-    ? ((await c.req.json()) as Record<string, unknown>)
-    : await c.req.parseBody();
-
-  const countRow = await c.env.DB.prepare('SELECT COUNT(*) AS cnt FROM monitors').first<{ cnt: number }>();
-  if ((countRow?.cnt ?? 0) >= MAX_MONITORS) {
-    return isJson
-      ? c.json({ error: `Maximum ${MAX_MONITORS} monitors allowed per Worker.` }, 400)
-      : c.redirect('/admin?error=Maximum+40+monitors+reached', 302);
-  }
-
-  const name = typeof body.name === 'string' ? body.name.trim() : '';
-  const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
-  const safeUrl = normalizeSafeHttpUrl(rawUrl);
-  if (!name || !safeUrl) {
-    return isJson
-      ? c.json({ error: 'Valid name and http/https url required.' }, 400)
-      : c.redirect('/admin?error=Valid+name+and+http%2Fhttps+URL+required', 302);
-  }
-
-  const rawStatus = Number(body.expected_status ?? 200);
-  const expectedStatus =
-    Number.isInteger(rawStatus) && rawStatus >= 100 && rawStatus <= 599 ? rawStatus : 200;
-  const keyword = typeof body.keyword === 'string' && body.keyword.trim() ? body.keyword.trim() : null;
-
-  const res = await c.env.DB.prepare(
-    'INSERT INTO monitors (name, url, expected_status, keyword) VALUES (?, ?, ?, ?)',
-  )
-    .bind(name, safeUrl, expectedStatus, keyword)
-    .run();
-
-  if (isJson) {
-    return c.json({ ok: true, id: res.meta.last_row_id }, 201);
-  }
-  return c.redirect('/admin', 302);
-});
-
-app.post('/api/admin/monitors/:id/delete', async (c) => {
-  const id = Number(c.req.param('id'));
-  if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Invalid ID' }, 400);
-  await c.env.DB.batch([
-    c.env.DB.prepare('DELETE FROM checks WHERE monitor_id = ?').bind(id),
-    c.env.DB.prepare('DELETE FROM monitors WHERE id = ?').bind(id),
-  ]);
-  if ((c.req.header('Accept') ?? '').includes('application/json')) {
-    return c.json({ ok: true });
-  }
-  return c.redirect('/admin', 302);
-});
-
-app.post('/api/admin/check', async (c) => {
-  const result = await runMonitorChecks(c.env);
-  if ((c.req.header('Accept') ?? '').includes('application/json')) {
-    return c.json({ ok: true, ...result });
-  }
-  return c.redirect('/admin', 302);
 });
 
 export default {
