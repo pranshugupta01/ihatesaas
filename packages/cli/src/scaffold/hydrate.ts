@@ -5,12 +5,21 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TARGETS, type ScaffoldAsset, type TargetId, type ThemeName } from '../adapters/types.js';
 
+export interface NotificationConfig {
+  notifyWebhookUrl?: string;
+  telegramBotToken?: string;
+  telegramChatId?: string;
+  resendApiKey?: string;
+  ownerEmail?: string;
+}
+
 export interface HydrateOptions {
   target: TargetId;
   outDir: string;
   workerName?: string;
   adminPath?: string;
   adminToken?: string;
+  notifications?: NotificationConfig;
   theme: ThemeName;
   seedSql: string;
   assets?: ScaffoldAsset[];
@@ -147,17 +156,29 @@ export function buildTemplateGitignore(): string {
   ].join('\n') + '\n';
 }
 
+function sanitizeEnvVal(raw?: string): string | undefined {
+  const cleaned = raw?.replace(/[\r\n]/g, '').trim();
+  return cleaned && cleaned.length > 0 ? cleaned : undefined;
+}
+
 export function buildDevVars(
   adminToken: string,
   icalUrl?: string,
   adminPath?: string,
+  notifications?: NotificationConfig,
 ): string {
-  const lines = [`ADMIN_TOKEN=${adminToken}`];
-  if (adminPath && adminPath.trim().length > 0) {
-    lines.push(`ADMIN_PATH=${adminPath.trim()}`);
-  }
-  if (icalUrl && icalUrl.trim().length > 0) {
-    lines.push(`ICAL_URL=${icalUrl.trim()}`);
+  const lines = [`ADMIN_TOKEN=${sanitizeEnvVal(adminToken) ?? adminToken}`];
+  const entries: Array<[string, string | undefined]> = [
+    ['ADMIN_PATH', sanitizeEnvVal(adminPath)],
+    ['ICAL_URL', sanitizeEnvVal(icalUrl)],
+    ['NOTIFY_WEBHOOK_URL', sanitizeEnvVal(notifications?.notifyWebhookUrl)],
+    ['TELEGRAM_BOT_TOKEN', sanitizeEnvVal(notifications?.telegramBotToken)],
+    ['TELEGRAM_CHAT_ID', sanitizeEnvVal(notifications?.telegramChatId)],
+    ['RESEND_API_KEY', sanitizeEnvVal(notifications?.resendApiKey)],
+    ['OWNER_EMAIL', sanitizeEnvVal(notifications?.ownerEmail)],
+  ];
+  for (const [k, v] of entries) {
+    if (v) lines.push(`${k}=${v}`);
   }
   return lines.join('\n') + '\n';
 }
@@ -258,25 +279,36 @@ export async function hydrateProject(options: HydrateOptions): Promise<HydrateRe
   let adminPath = options.adminPath
     ? normalizeAdminPath(options.adminPath)
     : generateAdminPath();
+  let notifications: NotificationConfig = { ...(options.notifications ?? {}) };
   if (existsSync(devVarsPath)) {
     const existing = await readFile(devVarsPath, 'utf8');
+    const readKey = (key: string) => {
+      const m = existing.match(new RegExp(`^${key}=(.+)$`, 'm'));
+      return m?.[1]?.trim() || undefined;
+    };
     if (!options.adminToken) {
-      const tokenMatch = existing.match(/^ADMIN_TOKEN=(.+)$/m);
-      if (tokenMatch?.[1]?.trim()) {
-        adminToken = tokenMatch[1].trim();
-      }
+      adminToken = readKey('ADMIN_TOKEN') ?? adminToken;
     }
     if (!options.adminPath) {
-      const pathMatch = existing.match(/^ADMIN_PATH=(.+)$/m);
-      if (pathMatch?.[1]?.trim()) {
-        adminPath = normalizeAdminPath(pathMatch[1].trim());
-      }
+      const p = readKey('ADMIN_PATH');
+      if (p) adminPath = normalizeAdminPath(p);
     }
+    notifications = {
+      notifyWebhookUrl: notifications.notifyWebhookUrl ?? readKey('NOTIFY_WEBHOOK_URL'),
+      telegramBotToken: notifications.telegramBotToken ?? readKey('TELEGRAM_BOT_TOKEN'),
+      telegramChatId: notifications.telegramChatId ?? readKey('TELEGRAM_CHAT_ID'),
+      resendApiKey: notifications.resendApiKey ?? readKey('RESEND_API_KEY'),
+      ownerEmail: notifications.ownerEmail ?? readKey('OWNER_EMAIL'),
+    };
   }
-  await writeFile(devVarsPath, buildDevVars(adminToken, options.icalUrl, adminPath), {
-    encoding: 'utf8',
-    mode: 0o600,
-  });
+  await writeFile(
+    devVarsPath,
+    buildDevVars(adminToken, options.icalUrl, adminPath, notifications),
+    {
+      encoding: 'utf8',
+      mode: 0o600,
+    },
+  );
   await chmod(devVarsPath, 0o600);
 
   const filesWritten = [

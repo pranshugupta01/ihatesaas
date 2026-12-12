@@ -292,6 +292,10 @@ describe('hydrateProject', () => {
       target: 'linktree',
       outDir,
       theme: 'midnight-dark',
+      notifications: {
+        ownerEmail: 'owner@example.com',
+        resendApiKey: 're_test_123',
+      },
       seedSql: "INSERT INTO profile (id) VALUES (1);",
       assets: [
         {
@@ -312,6 +316,8 @@ describe('hydrateProject', () => {
     const devVars = await readFile(path.join(outDir, '.dev.vars'), 'utf8');
     expect(devVars).toContain(`ADMIN_TOKEN=${res.adminToken}`);
     expect(devVars).toContain(`ADMIN_PATH=${res.adminPath}`);
+    expect(devVars).toContain('OWNER_EMAIL=owner@example.com');
+    expect(devVars).toContain('RESEND_API_KEY=re_test_123');
 
     const gitignore = await readFile(path.join(outDir, '.gitignore'), 'utf8');
     expect(gitignore).toContain('.dev.vars');

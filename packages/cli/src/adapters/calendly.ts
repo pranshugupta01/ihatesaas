@@ -287,16 +287,18 @@ export function buildCalendlyFreshData(input: {
   timezone?: string;
   eventTitle?: string;
   durationMin?: number;
+  meetingUrl?: string;
   icalUrl?: string;
 }): CalendlyData {
   const hostName = input.name?.trim() || 'Calendar Host';
   const eventTitle = input.eventTitle?.trim() || '30-Min Intro Call';
   const durationMin = Math.max(5, Math.min(240, input.durationMin ?? 30));
+  const safeMeetingUrl = input.meetingUrl ? sanitizeHttpUrl(input.meetingUrl) : null;
   return {
     host: {
       name: hostName,
       timezone: input.timezone?.trim() || 'UTC',
-      meetingUrl: null,
+      meetingUrl: safeMeetingUrl,
       theme: input.theme,
     },
     eventTypes: [
@@ -305,7 +307,7 @@ export function buildCalendlyFreshData(input: {
         name: eventTitle,
         durationMin,
         description: 'Pick any open time slot that fits your schedule.',
-        meetingUrl: null,
+        meetingUrl: safeMeetingUrl,
         isActive: true,
       },
     ],
@@ -355,6 +357,20 @@ export const calendlyAdapter: EscapeAdapter<CalendlyData> = {
         placeholder: '30-Min Intro Call',
         defaultValue: '30-Min Intro Call',
       });
+      const enteredMeetingUrl = await promptOptionalText({
+        message:
+          'Default video meeting link (e.g. Google Meet / Zoom, press Enter to skip)',
+        placeholder: 'https://meet.google.com/abc-defg-hij',
+      });
+      let validMeetingUrl: string | undefined;
+      if (enteredMeetingUrl) {
+        const safe = sanitizeHttpUrl(enteredMeetingUrl);
+        if (!safe) {
+          input.onWarn?.('Skipped invalid meeting URL; set it anytime in Admin -> Host Settings.');
+        } else {
+          validMeetingUrl = safe;
+        }
+      }
       const enteredIcal = await promptOptionalText({
         message:
           'Optional: private Google/iCloud .ics URL for busy-slot checks (press Enter to skip)',
@@ -374,6 +390,7 @@ export const calendlyAdapter: EscapeAdapter<CalendlyData> = {
         name,
         timezone,
         eventTitle,
+        meetingUrl: validMeetingUrl,
         icalUrl: validIcal,
       });
     }

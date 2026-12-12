@@ -6,10 +6,12 @@ import {
   type TargetId,
   type ThemeName,
 } from '../adapters/types.js';
+import { sanitizeHttpUrl } from '../adapters/utils.js';
 import {
   generateAdminPath,
   normalizeAdminPath,
   normalizeWorkerName,
+  type NotificationConfig,
 } from '../scaffold/hydrate.js';
 import { runDeployCommand } from './deploy.js';
 import { runDevCommand } from './dev.js';
@@ -174,6 +176,100 @@ export async function runWizardCommand(): Promise<void> {
     return;
   }
 
+  let notifications: NotificationConfig | undefined;
+  if (target === 'calendly' || target === 'typeform' || target === 'uptimerobot') {
+    const channel = await select<'skip' | 'email' | 'telegram' | 'webhook'>({
+      message: 'Notifications (optional — get alerted on new bookings / events)',
+      options: [
+        {
+          value: 'skip',
+          label: 'Skip for now',
+          hint: 'Check entries anytime in your admin dashboard',
+        },
+        {
+          value: 'email',
+          label: 'Email (Resend free tier)',
+          hint: 'Emails you on every new booking / submission / alert',
+        },
+        {
+          value: 'telegram',
+          label: 'Telegram Bot',
+          hint: 'Instant Telegram DM via Bot Token + Chat ID',
+        },
+        {
+          value: 'webhook',
+          label: 'Discord / Slack Webhook',
+          hint: 'Posts updates to any webhook URL',
+        },
+      ],
+    });
+    if (isCancel(channel)) {
+      cancel('Cancelled.');
+      return;
+    }
+
+    if (channel === 'email') {
+      const ownerEmail = await text({
+        message: 'Your email address to receive notifications',
+        placeholder: 'you@gmail.com',
+        validate: (v) =>
+          /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) ? undefined : 'Enter a valid email.',
+      });
+      if (isCancel(ownerEmail)) {
+        cancel('Cancelled.');
+        return;
+      }
+      const resendKey = await password({
+        message: 'Resend API Key (from resend.com/api-keys)',
+        validate: (v) => (v.trim().length > 0 ? undefined : 'API key is required.'),
+      });
+      if (isCancel(resendKey)) {
+        cancel('Cancelled.');
+        return;
+      }
+      notifications = {
+        ownerEmail: ownerEmail.trim(),
+        resendApiKey: resendKey.trim(),
+      };
+    } else if (channel === 'telegram') {
+      const botToken = await password({
+        message: 'Telegram Bot Token (from @BotFather)',
+        validate: (v) => (v.trim().length > 0 ? undefined : 'Bot token is required.'),
+      });
+      if (isCancel(botToken)) {
+        cancel('Cancelled.');
+        return;
+      }
+      const chatId = await text({
+        message: 'Telegram Chat ID',
+        placeholder: '123456789',
+        validate: (v) => (v.trim().length > 0 ? undefined : 'Chat ID is required.'),
+      });
+      if (isCancel(chatId)) {
+        cancel('Cancelled.');
+        return;
+      }
+      notifications = {
+        telegramBotToken: botToken.trim(),
+        telegramChatId: chatId.trim(),
+      };
+    } else if (channel === 'webhook') {
+      const webhookUrl = await text({
+        message: 'Discord / Slack / Webhook URL',
+        placeholder: 'https://discord.com/api/webhooks/...',
+        validate: (v) =>
+          sanitizeHttpUrl(v) ? undefined : 'Enter a valid http:// or https:// webhook URL.',
+      });
+      if (isCancel(webhookUrl)) {
+        cancel('Cancelled.');
+        return;
+      }
+      notifications = {
+        notifyWebhookUrl: sanitizeHttpUrl(webhookUrl) ?? undefined,
+      };
+    }
+  }
+
   const result = await runEscapeCommand(target, {
     fresh: setupMode === 'fresh',
     demo: setupMode === 'demo',
@@ -182,6 +278,7 @@ export async function runWizardCommand(): Promise<void> {
     name: rawName || defaultName,
     adminPath: rawAdminPath || defaultAdminPath,
     adminToken: rawAdminPassword.trim() || undefined,
+    notifications,
   });
 
   if (result.cancelled) {

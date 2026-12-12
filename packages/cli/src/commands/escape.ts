@@ -17,13 +17,14 @@ import {
 import { typeformAdapter } from '../adapters/typeform.js';
 import { uptimerobotAdapter } from '../adapters/uptimerobot.js';
 import { AdapterUserCancelledError } from '../adapters/utils.js';
-import { hydrateProject } from '../scaffold/hydrate.js';
+import { hydrateProject, type NotificationConfig } from '../scaffold/hydrate.js';
 
 export interface EscapeCommandOptions {
   out?: string;
   name?: string;
   adminPath?: string;
   adminToken?: string;
+  notifications?: NotificationConfig;
   theme?: string;
   csv?: string;
   file?: string;
@@ -123,6 +124,7 @@ export async function runEscapeCommand(
     workerName: options.name,
     adminPath: options.adminPath,
     adminToken: options.adminToken,
+    notifications: options.notifications,
     theme,
     seedSql,
     assets,
