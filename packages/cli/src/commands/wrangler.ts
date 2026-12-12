@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isTargetId, type TargetId } from '../adapters/types.js';
+import { isTargetId, TARGETS, type TargetId } from '../adapters/types.js';
 
 export interface WranglerProjectConfig {
   dir: string;
@@ -14,16 +14,24 @@ export interface WranglerProjectConfig {
   target: TargetId | null;
 }
 
+function buildChildEnv(): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  delete env.npm_config_package;
+  delete env.npm_config_yes;
+  return env;
+}
+
 export function resolveWranglerBin(projectDir: string): {
   command: string;
   baseArgs: string[];
 } {
-  const localBin = path.join(projectDir, 'node_modules', '.bin', 'wrangler');
+  const binName = process.platform === 'win32' ? 'wrangler.cmd' : 'wrangler';
+  const localBin = path.join(projectDir, 'node_modules', '.bin', binName);
   if (existsSync(localBin)) {
     return { command: localBin, baseArgs: [] };
   }
   const here = path.dirname(fileURLToPath(import.meta.url));
-  for (const rel of ['../../node_modules/.bin/wrangler', '../../../node_modules/.bin/wrangler', '../../../../node_modules/.bin/wrangler']) {
+  for (const rel of [`../../node_modules/.bin/${binName}`, `../../../node_modules/.bin/${binName}`, `../../../../node_modules/.bin/${binName}`]) {
     const candidate = path.resolve(here, rel);
     if (existsSync(candidate)) {
       return { command: candidate, baseArgs: [] };
@@ -35,12 +43,15 @@ export function resolveWranglerBin(projectDir: string): {
 export async function ensureProjectDependencies(projectDir: string): Promise<void> {
   const pkgPath = path.join(projectDir, 'package.json');
   const honoDir = path.join(projectDir, 'node_modules', 'hono');
-  if (!existsSync(pkgPath) || existsSync(honoDir)) {
+  const binName = process.platform === 'win32' ? 'wrangler.cmd' : 'wrangler';
+  const wranglerBin = path.join(projectDir, 'node_modules', '.bin', binName);
+  if (!existsSync(pkgPath) || (existsSync(honoDir) && existsSync(wranglerBin))) {
     return;
   }
+  console.log('Installing project dependencies (hono + wrangler)...');
   const res = await runCommandCapture(
     'npm',
-    ['install', '--omit=dev', '--no-audit', '--no-fund'],
+    ['install', '--no-audit', '--no-fund'],
     { cwd: projectDir },
   );
   if (res.code !== 0) {
@@ -63,9 +74,17 @@ export function parseWranglerTomlContent(
   const databaseId = dbIdMatch?.[1]?.trim() ?? '';
 
   let target: TargetId | null = null;
-  const candidate = name.replace(/^ihatesaas-/, '');
-  if (isTargetId(candidate)) {
-    target = candidate;
+  const dbCandidate = databaseName.replace(/^ihatesaas-/, '');
+  const nameCandidate = name.replace(/^ihatesaas-/, '');
+  if (isTargetId(dbCandidate)) {
+    target = dbCandidate;
+  } else if (isTargetId(nameCandidate)) {
+    target = nameCandidate;
+  } else {
+    const matched = Object.values(TARGETS).find((meta) => meta.defaultWorkerName === name);
+    if (matched) {
+      target = matched.id;
+    }
   }
 
   return {
@@ -192,6 +211,26 @@ export function extractDeployedUrl(output: string): string | null {
   return match ? match[0] : null;
 }
 
+export function extractDeployedUrlFromOutputFile(content: string): string | null {
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    try {
+      const entry = JSON.parse(line) as { type?: string; targets?: unknown };
+      if (entry.type === 'deploy' && Array.isArray(entry.targets)) {
+        for (const target of entry.targets) {
+          if (typeof target === 'string' && target.startsWith('https://')) {
+            return target;
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed lines and continue
+    }
+  }
+  return extractDeployedUrl(content);
+}
+
 export function runCommandCapture(
   command: string,
   args: string[],
@@ -201,7 +240,7 @@ export function runCommandCapture(
     const child = spawn(command, args, {
       cwd: options.cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: process.env,
+      env: buildChildEnv(),
     });
 
     let stdout = '';
@@ -234,7 +273,7 @@ export function runCommandLiveCapture(
     const child = spawn(command, args, {
       cwd,
       stdio: ['inherit', 'pipe', 'pipe'],
-      env: process.env,
+      env: buildChildEnv(),
     });
 
     let stdout = '';
@@ -259,12 +298,13 @@ export function runCommandInteractive(
   command: string,
   args: string[],
   cwd: string,
+  extraEnv?: Record<string, string>,
 ): Promise<number> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       cwd,
       stdio: 'inherit',
-      env: process.env,
+      env: extraEnv ? { ...buildChildEnv(), ...extraEnv } : buildChildEnv(),
     });
     child.on('error', reject);
     child.on('close', (code) => {

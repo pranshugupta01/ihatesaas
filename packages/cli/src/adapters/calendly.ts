@@ -281,6 +281,44 @@ export async function extractCalendlyFromCsv(
   };
 }
 
+export function buildCalendlyFreshData(input: {
+  theme: ThemeName;
+  name?: string;
+  timezone?: string;
+  eventTitle?: string;
+  durationMin?: number;
+  icalUrl?: string;
+}): CalendlyData {
+  const hostName = input.name?.trim() || 'Calendar Host';
+  const eventTitle = input.eventTitle?.trim() || '30-Min Intro Call';
+  const durationMin = Math.max(5, Math.min(240, input.durationMin ?? 30));
+  return {
+    host: {
+      name: hostName,
+      timezone: input.timezone?.trim() || 'UTC',
+      meetingUrl: null,
+      theme: input.theme,
+    },
+    eventTypes: [
+      {
+        slug: slugify(eventTitle, 'intro'),
+        name: eventTitle,
+        durationMin,
+        description: 'Pick any open time slot that fits your schedule.',
+        meetingUrl: null,
+        isActive: true,
+      },
+    ],
+    availabilityRules: [1, 2, 3, 4, 5].map((dayOfWeek) => ({
+      dayOfWeek,
+      startTime: '09:00',
+      endTime: '17:00',
+    })),
+    bookings: [],
+    icalUrl: input.icalUrl,
+  };
+}
+
 export const calendlyAdapter: EscapeAdapter<CalendlyData> = {
   id: 'calendly',
   displayName: 'Calendly',
@@ -298,6 +336,46 @@ export const calendlyAdapter: EscapeAdapter<CalendlyData> = {
 
     if (input.demo) {
       return buildCalendlyDemoData(input.theme, icalUrl);
+    }
+
+    if (input.fresh) {
+      const detectedTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+      const name = await promptOptionalText({
+        message: 'Your display name',
+        placeholder: 'Your Name',
+        defaultValue: 'Calendar Host',
+      });
+      const timezone = await promptOptionalText({
+        message: 'Your timezone',
+        placeholder: detectedTz,
+        defaultValue: detectedTz,
+      });
+      const eventTitle = await promptOptionalText({
+        message: 'First meeting type title',
+        placeholder: '30-Min Intro Call',
+        defaultValue: '30-Min Intro Call',
+      });
+      const enteredIcal = await promptOptionalText({
+        message:
+          'Optional: private Google/iCloud .ics URL for busy-slot checks (press Enter to skip)',
+        placeholder: 'https://calendar.google.com/calendar/ical/.../basic.ics',
+      });
+      let validIcal = icalUrl;
+      if (enteredIcal) {
+        const safe = sanitizeHttpUrl(enteredIcal);
+        if (!safe) {
+          input.onWarn?.('Skipped invalid .ics URL; configure ICAL_URL later if needed.');
+        } else {
+          validIcal = safe;
+        }
+      }
+      return buildCalendlyFreshData({
+        theme: input.theme,
+        name,
+        timezone,
+        eventTitle,
+        icalUrl: validIcal,
+      });
     }
 
     if (input.filePath) {

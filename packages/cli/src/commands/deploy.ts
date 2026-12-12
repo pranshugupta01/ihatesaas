@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
-import { rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import pc from 'picocolors';
@@ -10,19 +11,19 @@ import {
   ensureProjectDependencies,
   extractCreatedDatabaseId,
   extractDatabaseIdFromJson,
-  extractDeployedUrl,
+  extractDeployedUrlFromOutputFile,
   isPlaceholderDatabaseId,
   loadDevVars,
   loadWranglerProject,
   resolveWranglerBin,
   runCommandCapture,
   runCommandInteractive,
-  runCommandLiveCapture,
   updateWranglerDatabaseId,
 } from './wrangler.js';
 
 const SECRET_KEYS = [
   'ADMIN_TOKEN',
+  'ADMIN_PATH',
   'NOTIFY_WEBHOOK_URL',
   'TELEGRAM_BOT_TOKEN',
   'TELEGRAM_CHAT_ID',
@@ -129,6 +130,10 @@ export async function runDeployCommand(dirArg = '.'): Promise<void> {
 
   const secretKeysToUpload = Object.keys(secretsPayload);
   let tempSecretsFile: string | null = null;
+  const tempOutputFile = path.join(
+    os.tmpdir(),
+    `ihatesaas-wrangler-out-${crypto.randomUUID()}.ndjson`,
+  );
 
   try {
     const deployArgs = [...wrangler.baseArgs, 'deploy'];
@@ -144,22 +149,36 @@ export async function runDeployCommand(dirArg = '.'): Promise<void> {
       deployArgs.push('--secrets-file', tempSecretsFile);
       console.log(
         pc.cyan(
-          `Deploying Worker + ${secretKeysToUpload.length} secret(s) (${secretKeysToUpload.join(', ')}) to Cloudflare...`,
+          `Deploying "${project.name}" + ${secretKeysToUpload.length} secret(s) (${secretKeysToUpload.join(', ')}) to Cloudflare...`,
         ),
       );
     } else {
-      console.log(pc.cyan('Deploying Worker to Cloudflare...'));
+      console.log(pc.cyan(`Deploying "${project.name}" to Cloudflare...`));
+    }
+    console.log(
+      pc.dim(
+        `  Note: On a new Cloudflare account, enter a handle if asked for a subdomain (e.g. "alex" -> https://${project.name}.alex.workers.dev).`,
+      ),
+    );
+
+    const deployCode = await runCommandInteractive(wrangler.command, deployArgs, project.dir, {
+      WRANGLER_OUTPUT_FILE_PATH: tempOutputFile,
+    });
+    if (deployCode !== 0) {
+      throw new Error(`Wrangler deploy failed (exit ${deployCode}).`);
     }
 
-    const deployRes = await runCommandLiveCapture(wrangler.command, deployArgs, project.dir);
-    const deployOutput = `${deployRes.stdout}\n${deployRes.stderr}`;
-    if (deployRes.code !== 0) {
-      throw new Error(`Wrangler deploy failed (exit ${deployRes.code}).`);
-    }
-
-    const deployedUrl = extractDeployedUrl(deployOutput) ?? `https://${project.name}.workers.dev`;
+    const outputFileText = existsSync(tempOutputFile)
+      ? await readFile(tempOutputFile, 'utf8').catch(() => '')
+      : '';
+    const deployedUrl =
+      extractDeployedUrlFromOutputFile(outputFileText) ?? `https://${project.name}.workers.dev`;
+    const adminSlug = (devVars.ADMIN_PATH || 'admin').replace(/^\/+/, '');
     console.log(pc.green(`✓ Deployed live at ${pc.bold(deployedUrl)}`));
-    console.log(pc.dim(`  Admin URL: ${deployedUrl}/admin (sign in with ADMIN_TOKEN from .dev.vars)`));
+    console.log(`  Admin URL:      ${pc.bold(`${deployedUrl}/${adminSlug}`)}`);
+    if (devVars.ADMIN_TOKEN) {
+      console.log(`  Admin password: ${pc.bold(devVars.ADMIN_TOKEN)}`);
+    }
 
     if (project.target) {
       const meta = TARGETS[project.target];
@@ -185,5 +204,6 @@ export async function runDeployCommand(dirArg = '.'): Promise<void> {
     if (tempSecretsFile) {
       await rm(tempSecretsFile, { force: true }).catch(() => {});
     }
+    await rm(tempOutputFile, { force: true }).catch(() => {});
   }
 }

@@ -98,10 +98,12 @@ export async function parseCsvFile(
 export async function promptRequiredText(opts: {
   message: string;
   placeholder?: string;
+  defaultValue?: string;
 }): Promise<string> {
   const result = await text({
     message: opts.message,
     placeholder: opts.placeholder,
+    defaultValue: opts.defaultValue,
     validate: (val) => (val.trim().length === 0 ? 'This field is required.' : undefined),
   });
   if (isCancel(result)) {
@@ -113,10 +115,12 @@ export async function promptRequiredText(opts: {
 export async function promptOptionalText(opts: {
   message: string;
   placeholder?: string;
+  defaultValue?: string;
 }): Promise<string | undefined> {
   const result = await text({
     message: opts.message,
     placeholder: opts.placeholder,
+    defaultValue: opts.defaultValue,
   });
   if (isCancel(result)) {
     throw new AdapterUserCancelledError();

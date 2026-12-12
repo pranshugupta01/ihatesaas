@@ -19,6 +19,7 @@ export type ThemeName = (typeof THEME_NAMES)[number];
 export interface TargetMetadata {
   id: TargetId;
   displayName: string;
+  defaultWorkerName: string;
   defaultMonthlyCostUsd: number;
   typicalPriceRange: string;
   extractionMethod: string;
@@ -30,6 +31,7 @@ export const TARGETS: Record<TargetId, TargetMetadata> = {
   linktree: {
     id: 'linktree',
     displayName: 'Linktree',
+    defaultWorkerName: 'links',
     defaultMonthlyCostUsd: 9,
     typicalPriceRange: '$7–$35/mo',
     extractionMethod: 'Public linktr.ee/<handle> parser (no login)',
@@ -39,6 +41,7 @@ export const TARGETS: Record<TargetId, TargetMetadata> = {
   typeform: {
     id: 'typeform',
     displayName: 'Typeform',
+    defaultWorkerName: 'forms',
     defaultMonthlyCostUsd: 39,
     typicalPriceRange: '$39–$79/mo',
     extractionMethod: 'Typeform API (Personal Access Token) or .csv',
@@ -48,6 +51,7 @@ export const TARGETS: Record<TargetId, TargetMetadata> = {
   bitly: {
     id: 'bitly',
     displayName: 'Bitly',
+    defaultWorkerName: 'go',
     defaultMonthlyCostUsd: 10,
     typicalPriceRange: '$10–$35/mo',
     extractionMethod: 'Bitly v4 API (Access Token) or .csv',
@@ -57,6 +61,7 @@ export const TARGETS: Record<TargetId, TargetMetadata> = {
   uptimerobot: {
     id: 'uptimerobot',
     displayName: 'UptimeRobot',
+    defaultWorkerName: 'status',
     defaultMonthlyCostUsd: 9,
     typicalPriceRange: '$9–$35/mo',
     extractionMethod: 'UptimeRobot API (Read-Only Key) or .json/.csv',
@@ -66,6 +71,7 @@ export const TARGETS: Record<TargetId, TargetMetadata> = {
   calendly: {
     id: 'calendly',
     displayName: 'Calendly',
+    defaultWorkerName: 'cal',
     defaultMonthlyCostUsd: 12,
     typicalPriceRange: '$10–$12/mo',
     extractionMethod: 'Calendly v2 API (Personal Access Token) or .csv',
@@ -82,6 +88,7 @@ export interface ScaffoldAsset {
 
 export interface AdapterInput {
   demo?: boolean;
+  fresh?: boolean;
   filePath?: string;
   token?: string;
   handleOrUrl?: string;

@@ -9,6 +9,7 @@ import type { AdapterInput, EscapeAdapter } from './types.js';
 import {
   fetchWithFriendlyErrors,
   parseCsvFile,
+  promptOptionalText,
   promptPasswordToken,
   sanitizeHttpUrl,
 } from './utils.js';
@@ -156,6 +157,27 @@ export async function extractUptimeRobotFromFile(
   return enforceMonitorCap(monitors, onWarn);
 }
 
+export function buildUptimeRobotFreshData(input?: {
+  name?: string;
+  url?: string;
+}): UptimeRobotData {
+  const safeUrl = input?.url ? sanitizeHttpUrl(input.url) : null;
+  if (!safeUrl) {
+    return { monitors: [], truncatedCount: 0 };
+  }
+  return {
+    monitors: [
+      {
+        name: input?.name?.trim() || 'Main Site',
+        url: safeUrl,
+        expectedStatus: 200,
+        keyword: null,
+      },
+    ],
+    truncatedCount: 0,
+  };
+}
+
 export const uptimerobotAdapter: EscapeAdapter<UptimeRobotData> = {
   id: 'uptimerobot',
   displayName: 'UptimeRobot',
@@ -164,6 +186,27 @@ export const uptimerobotAdapter: EscapeAdapter<UptimeRobotData> = {
   async extract(input: AdapterInput): Promise<UptimeRobotData> {
     if (input.demo) {
       return buildUptimeRobotDemoData();
+    }
+
+    if (input.fresh) {
+      const rawUrl = await promptOptionalText({
+        message: 'First website URL to monitor (optional, press Enter to add later)',
+        placeholder: 'https://yourdomain.com',
+      });
+      if (!rawUrl) {
+        return buildUptimeRobotFreshData();
+      }
+      const safeUrl = sanitizeHttpUrl(rawUrl);
+      if (!safeUrl) {
+        input.onWarn?.(`Skipped invalid URL "${rawUrl}"; add monitors later in admin.`);
+        return buildUptimeRobotFreshData();
+      }
+      const name = await promptOptionalText({
+        message: 'Monitor label',
+        placeholder: 'Main Site',
+        defaultValue: 'Main Site',
+      });
+      return buildUptimeRobotFreshData({ name, url: safeUrl });
     }
 
     if (input.filePath) {

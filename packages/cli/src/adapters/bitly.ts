@@ -8,6 +8,7 @@ import type { AdapterInput, EscapeAdapter } from './types.js';
 import {
   fetchWithFriendlyErrors,
   parseCsvFile,
+  promptOptionalText,
   promptPasswordToken,
   sanitizeHttpUrl,
   slugify,
@@ -159,6 +160,28 @@ export async function extractBitlyFromCsv(
   return { links, customDomains: [...customDomains] };
 }
 
+export function buildBitlyFreshData(input?: {
+  longUrl?: string;
+  slug?: string;
+  title?: string;
+}): BitlyData {
+  const safeUrl = input?.longUrl ? sanitizeHttpUrl(input.longUrl) : null;
+  if (!safeUrl) {
+    return { links: [], customDomains: [] };
+  }
+  return {
+    links: [
+      {
+        slug: slugify(input?.slug || 'home', 'home'),
+        longUrl: safeUrl,
+        title: input?.title?.trim() || null,
+        createdAt: new Date().toISOString(),
+      },
+    ],
+    customDomains: [],
+  };
+}
+
 export const bitlyAdapter: EscapeAdapter<BitlyData> = {
   id: 'bitly',
   displayName: 'Bitly',
@@ -167,6 +190,26 @@ export const bitlyAdapter: EscapeAdapter<BitlyData> = {
   async extract(input: AdapterInput): Promise<BitlyData> {
     if (input.demo) {
       return buildBitlyDemoData();
+    }
+
+    if (input.fresh) {
+      const rawUrl = await promptOptionalText({
+        message: 'First URL to shorten (optional, press Enter to start empty)',
+        placeholder: 'https://yourdomain.com',
+      });
+      let slug: string | undefined;
+      if (rawUrl) {
+        if (!sanitizeHttpUrl(rawUrl)) {
+          input.onWarn?.(`Skipped invalid URL "${rawUrl}"; add links later in admin.`);
+          return buildBitlyFreshData();
+        }
+        slug = await promptOptionalText({
+          message: 'Short slug (e.g. "home")',
+          placeholder: 'home',
+          defaultValue: 'home',
+        });
+      }
+      return buildBitlyFreshData({ longUrl: rawUrl, slug });
     }
 
     if (input.filePath) {

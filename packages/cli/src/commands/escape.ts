@@ -21,10 +21,21 @@ import { hydrateProject } from '../scaffold/hydrate.js';
 
 export interface EscapeCommandOptions {
   out?: string;
+  name?: string;
+  adminPath?: string;
+  adminToken?: string;
   theme?: string;
   csv?: string;
   file?: string;
   demo?: boolean;
+  fresh?: boolean;
+}
+
+export interface EscapeCommandResult {
+  outDir: string;
+  adminPath: string;
+  adminToken: string;
+  cancelled?: boolean;
 }
 
 const ADAPTER_REGISTRY: Record<TargetId, EscapeAdapter<any>> = {
@@ -42,7 +53,7 @@ export function getAdapter(target: TargetId): EscapeAdapter<any> {
 export async function runEscapeCommand(
   rawTarget: string,
   options: EscapeCommandOptions = {},
-): Promise<void> {
+): Promise<EscapeCommandResult> {
   if (!isTargetId(rawTarget)) {
     throw new Error(
       `Unknown target "${rawTarget}". Supported targets: ${TARGET_IDS.join(', ')}.`,
@@ -74,6 +85,7 @@ export async function runEscapeCommand(
   try {
     data = await adapter.extract({
       demo: Boolean(options.demo),
+      fresh: Boolean(options.fresh),
       filePath,
       theme,
       outDir,
@@ -83,7 +95,12 @@ export async function runEscapeCommand(
   } catch (err) {
     if (err instanceof AdapterUserCancelledError) {
       cancel('Escape cancelled.');
-      return;
+      return {
+        outDir,
+        adminPath: options.adminPath ?? 'admin',
+        adminToken: options.adminToken ?? '',
+        cancelled: true,
+      };
     }
     throw err;
   }
@@ -103,6 +120,9 @@ export async function runEscapeCommand(
   const result = await hydrateProject({
     target: rawTarget,
     outDir,
+    workerName: options.name,
+    adminPath: options.adminPath,
+    adminToken: options.adminToken,
     theme,
     seedSql,
     assets,
@@ -115,7 +135,9 @@ export async function runEscapeCommand(
 
   console.log('');
   console.log(pc.green(`✓ ${summary}`));
-  console.log(pc.dim(`  Directory: ${result.outDir}`));
+  console.log(pc.dim(`  Directory:      ${result.outDir}`));
+  console.log(pc.dim(`  Admin path:     /${result.adminPath}`));
+  console.log(`  Admin password: ${pc.bold(result.adminToken)} ${pc.dim('(saved in .dev.vars)')}`);
   console.log('');
   const relDir = path.relative(process.cwd(), result.outDir);
   const cdTarget =
@@ -124,4 +146,9 @@ export async function runEscapeCommand(
   console.log(`  ${pc.cyan(`cd ${cdTarget} && npx ihatesaas dev`)}`);
   console.log(`  ${pc.cyan('npx ihatesaas deploy')}`);
   outro('Zero AI dependencies. 100% yours.');
+  return {
+    outDir: result.outDir,
+    adminPath: result.adminPath,
+    adminToken: result.adminToken,
+  };
 }

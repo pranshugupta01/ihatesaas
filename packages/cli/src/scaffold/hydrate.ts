@@ -3,11 +3,14 @@ import { existsSync } from 'node:fs';
 import { chmod, cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ScaffoldAsset, TargetId, ThemeName } from '../adapters/types.js';
+import { TARGETS, type ScaffoldAsset, type TargetId, type ThemeName } from '../adapters/types.js';
 
 export interface HydrateOptions {
   target: TargetId;
   outDir: string;
+  workerName?: string;
+  adminPath?: string;
+  adminToken?: string;
   theme: ThemeName;
   seedSql: string;
   assets?: ScaffoldAsset[];
@@ -18,6 +21,7 @@ export interface HydrateOptions {
 export interface HydrateResult {
   outDir: string;
   adminToken: string;
+  adminPath: string;
   databaseName: string;
   filesWritten: string[];
 }
@@ -25,6 +29,33 @@ export interface HydrateResult {
 export function generateAdminToken(): string {
   // 24 random bytes -> 32 URL-safe base64url chars
   return crypto.randomBytes(24).toString('base64url').slice(0, 32);
+}
+
+const RESERVED_ADMIN_SLUGS = new Set([
+  'api',
+  'go',
+  'f',
+  'avatar',
+  'favicon.ico',
+  'robots.txt',
+]);
+
+export function generateAdminPath(): string {
+  return `manage-${crypto.randomBytes(4).toString('hex')}`;
+}
+
+export function normalizeAdminPath(raw: string): string {
+  const cleaned = raw.trim().replace(/^\/+|\/+$/g, '').toLowerCase();
+  if (
+    !cleaned ||
+    !/^[a-z0-9][a-z0-9_-]{1,47}$/.test(cleaned) ||
+    RESERVED_ADMIN_SLUGS.has(cleaned)
+  ) {
+    throw new Error(
+      `Invalid admin path "${raw}". Use 2–48 lowercase letters, numbers, hyphens, or underscores (e.g. "manage-4a9f" or "studio").`,
+    );
+  }
+  return cleaned;
 }
 
 export function resolveTemplatesRoot(override?: string): string {
@@ -47,14 +78,33 @@ export function resolveTemplatesRoot(override?: string): string {
   );
 }
 
+export function normalizeWorkerName(raw: string): string {
+  const cleaned = raw
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 63);
+  if (!cleaned || !/^[a-z0-9][a-z0-9-]*$/.test(cleaned)) {
+    throw new Error(
+      `Invalid Worker name "${raw}". Use lowercase letters, numbers, and hyphens (e.g. "links" or "my-bio").`,
+    );
+  }
+  return cleaned;
+}
+
 export function buildWranglerToml(
   target: TargetId,
   databaseName: string,
   theme: ThemeName = 'midnight-dark',
+  workerName?: string,
 ): string {
   const mainEntry = 'src/index.tsx';
+  const resolvedName = normalizeWorkerName(
+    workerName ?? TARGETS[target].defaultWorkerName,
+  );
   const lines = [
-    `name = "ihatesaas-${target}"`,
+    `name = "${resolvedName}"`,
     `main = "${mainEntry}"`,
     `compatibility_date = "2025-02-01"`,
     `compatibility_flags = ["nodejs_compat"]`,
@@ -97,8 +147,15 @@ export function buildTemplateGitignore(): string {
   ].join('\n') + '\n';
 }
 
-export function buildDevVars(adminToken: string, icalUrl?: string): string {
+export function buildDevVars(
+  adminToken: string,
+  icalUrl?: string,
+  adminPath?: string,
+): string {
   const lines = [`ADMIN_TOKEN=${adminToken}`];
+  if (adminPath && adminPath.trim().length > 0) {
+    lines.push(`ADMIN_PATH=${adminPath.trim()}`);
+  }
   if (icalUrl && icalUrl.trim().length > 0) {
     lines.push(`ICAL_URL=${icalUrl.trim()}`);
   }
@@ -185,7 +242,7 @@ export async function hydrateProject(options: HydrateOptions): Promise<HydrateRe
   if (!existsSync(wranglerPath)) {
     await writeFile(
       wranglerPath,
-      buildWranglerToml(options.target, databaseName, options.theme),
+      buildWranglerToml(options.target, databaseName, options.theme, options.workerName),
       'utf8',
     );
   }
@@ -194,15 +251,29 @@ export async function hydrateProject(options: HydrateOptions): Promise<HydrateRe
   await writeFile(gitignorePath, buildTemplateGitignore(), 'utf8');
 
   const devVarsPath = path.join(outDir, '.dev.vars');
-  let adminToken = generateAdminToken();
+  let adminToken = options.adminToken?.trim() || generateAdminToken();
+  if (adminToken.length < 6) {
+    throw new Error('Admin password must be at least 6 characters.');
+  }
+  let adminPath = options.adminPath
+    ? normalizeAdminPath(options.adminPath)
+    : generateAdminPath();
   if (existsSync(devVarsPath)) {
     const existing = await readFile(devVarsPath, 'utf8');
-    const match = existing.match(/^ADMIN_TOKEN=(.+)$/m);
-    if (match?.[1]?.trim()) {
-      adminToken = match[1].trim();
+    if (!options.adminToken) {
+      const tokenMatch = existing.match(/^ADMIN_TOKEN=(.+)$/m);
+      if (tokenMatch?.[1]?.trim()) {
+        adminToken = tokenMatch[1].trim();
+      }
+    }
+    if (!options.adminPath) {
+      const pathMatch = existing.match(/^ADMIN_PATH=(.+)$/m);
+      if (pathMatch?.[1]?.trim()) {
+        adminPath = normalizeAdminPath(pathMatch[1].trim());
+      }
     }
   }
-  await writeFile(devVarsPath, buildDevVars(adminToken, options.icalUrl), {
+  await writeFile(devVarsPath, buildDevVars(adminToken, options.icalUrl, adminPath), {
     encoding: 'utf8',
     mode: 0o600,
   });
@@ -227,6 +298,7 @@ export async function hydrateProject(options: HydrateOptions): Promise<HydrateRe
   return {
     outDir,
     adminToken,
+    adminPath,
     databaseName,
     filesWritten,
   };

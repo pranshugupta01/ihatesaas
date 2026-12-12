@@ -12,7 +12,9 @@ import type {
   ThemeName,
 } from './types.js';
 import {
+  AdapterUserCancelledError,
   fetchWithFriendlyErrors,
+  promptOptionalText,
   promptRequiredText,
   sanitizeHttpUrl,
 } from './utils.js';
@@ -331,6 +333,42 @@ export async function parseLinktreeHtml(
   return parseFallbackHtml(html, handle, theme);
 }
 
+export function buildLinktreeFreshData(input: {
+  theme: ThemeName;
+  title?: string;
+  handle?: string;
+  bio?: string;
+  firstLinkTitle?: string;
+  firstLinkUrl?: string;
+}): LinktreeData {
+  const cleanHandle = (input.handle ?? 'me').replace(/^@+/, '').trim() || 'me';
+  const cleanTitle = input.title?.trim() || 'My Links';
+  const safeUrl = input.firstLinkUrl ? sanitizeHttpUrl(input.firstLinkUrl) : null;
+  const links: LinktreeLink[] =
+    safeUrl && (input.firstLinkTitle?.trim() || safeUrl)
+      ? [
+          {
+            title: input.firstLinkTitle?.trim() || 'Website',
+            url: safeUrl,
+            icon: 'globe',
+            position: 0,
+            isActive: true,
+          },
+        ]
+      : [];
+
+  return {
+    profile: {
+      handle: cleanHandle,
+      title: cleanTitle,
+      bio: input.bio?.trim() ?? '',
+      avatarPath: null,
+      theme: input.theme,
+    },
+    links,
+  };
+}
+
 export const linktreeAdapter: EscapeAdapter<LinktreeData> = {
   id: 'linktree',
   displayName: 'Linktree',
@@ -339,6 +377,50 @@ export const linktreeAdapter: EscapeAdapter<LinktreeData> = {
   async extract(input: AdapterInput): Promise<LinktreeData> {
     if (input.demo) {
       return buildLinktreeDemoData(input.theme);
+    }
+
+    if (input.fresh) {
+      const title = await promptRequiredText({
+        message: 'Display name for your links page',
+        placeholder: 'Your Name',
+        defaultValue: 'My Links',
+      });
+      const handle = await promptOptionalText({
+        message: 'Short @handle (press Enter for "me")',
+        placeholder: 'yourhandle',
+        defaultValue: 'me',
+      });
+      const bio = await promptOptionalText({
+        message: 'Short bio (optional, press Enter to skip)',
+        placeholder: 'Designer & builder',
+      });
+      const firstUrlRaw = await promptOptionalText({
+        message: 'First link URL (optional, press Enter to skip and add later in admin)',
+        placeholder: 'https://yourdomain.com',
+      });
+      let firstTitle: string | undefined;
+      let firstUrl: string | undefined;
+      if (firstUrlRaw) {
+        const safe = sanitizeHttpUrl(firstUrlRaw);
+        if (!safe) {
+          input.onWarn?.(`Skipped invalid URL "${firstUrlRaw}"; you can add links later in admin.`);
+        } else {
+          firstUrl = safe;
+          firstTitle = await promptOptionalText({
+            message: 'Title for your first link',
+            placeholder: 'Personal Website',
+            defaultValue: 'Website',
+          });
+        }
+      }
+      return buildLinktreeFreshData({
+        theme: input.theme,
+        title,
+        handle,
+        bio,
+        firstLinkTitle: firstTitle,
+        firstLinkUrl: firstUrl,
+      });
     }
 
     const rawHandle =

@@ -8,6 +8,7 @@ import type { AdapterInput, EscapeAdapter, ThemeName } from './types.js';
 import {
   fetchWithFriendlyErrors,
   parseCsvFile,
+  promptOptionalText,
   promptPasswordToken,
   promptSelectItems,
   slugify,
@@ -293,6 +294,32 @@ export async function extractTypeformFromCsv(
   };
 }
 
+export function buildTypeformFreshData(input: {
+  theme: ThemeName;
+  title?: string;
+  description?: string;
+}): TypeformData {
+  const title = input.title?.trim() || 'Contact Form';
+  const slug = slugify(title, 'contact');
+  return {
+    forms: [
+      {
+        id: `form_${slug}`,
+        slug,
+        title,
+        description: input.description?.trim() || 'Fill out the quick form below.',
+        theme: input.theme,
+        fields: [
+          { id: 'f_name', ref: 'name', title: 'What is your name?', type: 'short_text', required: true },
+          { id: 'f_email', ref: 'email', title: 'What is your email?', type: 'email', required: true },
+          { id: 'f_msg', ref: 'message', title: 'How can we help?', type: 'long_text', required: false },
+        ],
+      },
+    ],
+    responses: [],
+  };
+}
+
 export const typeformAdapter: EscapeAdapter<TypeformData> = {
   id: 'typeform',
   displayName: 'Typeform',
@@ -301,6 +328,23 @@ export const typeformAdapter: EscapeAdapter<TypeformData> = {
   async extract(input: AdapterInput): Promise<TypeformData> {
     if (input.demo) {
       return buildTypeformDemoData(input.theme);
+    }
+
+    if (input.fresh) {
+      const title = await promptOptionalText({
+        message: 'Form title',
+        placeholder: 'Contact Us',
+        defaultValue: 'Contact Form',
+      });
+      const description = await promptOptionalText({
+        message: 'Short form description (optional)',
+        placeholder: 'Drop a note and I will reply shortly.',
+      });
+      return buildTypeformFreshData({
+        theme: input.theme,
+        title,
+        description,
+      });
     }
 
     if (input.filePath) {

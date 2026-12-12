@@ -8,6 +8,7 @@ import {
   extractCreatedDatabaseId,
   extractDatabaseIdFromJson,
   extractDeployedUrl,
+  extractDeployedUrlFromOutputFile,
   injectDatabaseId,
   isPlaceholderDatabaseId,
   parseDevVarsContent,
@@ -302,10 +303,15 @@ describe('hydrateProject', () => {
     });
 
     expect(res.adminToken).toHaveLength(32);
+    expect(res.adminPath).toMatch(/^manage-[0-9a-f]{8}$/);
     expect(existsSync(path.join(outDir, '_shared', 'url.ts'))).toBe(true);
     expect(existsSync(path.join(outDir, 'migrations', '0001_init.sql'))).toBe(true);
     expect(existsSync(path.join(outDir, 'migrations', '0002_seed.sql'))).toBe(true);
     expect(existsSync(path.join(outDir, 'public', 'avatar.png'))).toBe(true);
+
+    const devVars = await readFile(path.join(outDir, '.dev.vars'), 'utf8');
+    expect(devVars).toContain(`ADMIN_TOKEN=${res.adminToken}`);
+    expect(devVars).toContain(`ADMIN_PATH=${res.adminPath}`);
 
     const gitignore = await readFile(path.join(outDir, '.gitignore'), 'utf8');
     expect(gitignore).toContain('.dev.vars');
@@ -336,10 +342,15 @@ describe('wrangler helpers', () => {
   it('parses wrangler.toml, injects D1 id, parses .dev.vars, and extracts deploy URL', () => {
     const toml = buildWranglerToml('bitly', 'ihatesaas-bitly');
     const parsed = parseWranglerTomlContent(toml, '/tmp/my-bitly');
-    expect(parsed.name).toBe('ihatesaas-bitly');
+    expect(parsed.name).toBe('go');
     expect(parsed.databaseName).toBe('ihatesaas-bitly');
     expect(parsed.target).toBe('bitly');
     expect(isPlaceholderDatabaseId(parsed.databaseId)).toBe(true);
+
+    const customToml = buildWranglerToml('linktree', 'ihatesaas-linktree', 'midnight-dark', 'bio');
+    const parsedCustom = parseWranglerTomlContent(customToml, '/tmp/my-links');
+    expect(parsedCustom.name).toBe('bio');
+    expect(parsedCustom.target).toBe('linktree');
 
     const uuid = '123e4567-e89b-12d3-a456-426614174000';
     expect(extractCreatedDatabaseId(`database_id = "${uuid}"`)).toBe(uuid);
@@ -371,5 +382,15 @@ describe('wrangler helpers', () => {
         'ihatesaas-bitly',
       ),
     ).toBe(uuid);
+
+    expect(
+      extractDeployedUrlFromOutputFile(
+        `${JSON.stringify({ type: 'wrangler-session', version: 1 })}\n${JSON.stringify({
+          type: 'deploy',
+          version: 1,
+          targets: ['https://ihatesaas-linktree.demo-sub.workers.dev'],
+        })}\n`,
+      ),
+    ).toBe('https://ihatesaas-linktree.demo-sub.workers.dev');
   });
 });

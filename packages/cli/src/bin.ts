@@ -7,6 +7,7 @@ import { runDevCommand } from './commands/dev.js';
 import { runEscapeCommand, type EscapeCommandOptions } from './commands/escape.js';
 import { runListCommand } from './commands/list.js';
 import { runReceiptCommand } from './commands/receipt.js';
+import { runWizardCommand } from './commands/wizard.js';
 
 const program = new Command();
 
@@ -15,7 +16,10 @@ program
   .description(
     'Escape paid SaaS subscriptions by migrating your data into self-hosted Cloudflare Workers + D1 micro-apps.',
   )
-  .version('0.1.0');
+  .version('0.1.0')
+  .action(async () => {
+    await runWizardCommand();
+  });
 
 program
   .command('list')
@@ -49,9 +53,12 @@ program
 function addEscapeOptions(cmd: Command): Command {
   return cmd
     .option('--out <dir>', 'Output directory (default: ./ihatesaas-<target>)')
+    .option('--name <worker>', 'Cloudflare Worker URL prefix (default: links/forms/go/status/cal)')
+    .option('--admin-path <slug>', 'Custom admin URL path (default: random manage-<hex>)')
     .option('--theme <name>', 'Theme: minimal-light | midnight-dark | paper', 'midnight-dark')
     .option('--csv <path>', 'Local CSV export file fallback')
     .option('--file <path>', 'Local JSON/CSV export file fallback')
+    .option('--fresh', 'Start fresh with your own details (no existing SaaS account required)')
     .option('--demo', 'Generate app with realistic sample data (no credentials required)');
 }
 
