@@ -20,7 +20,46 @@ import {
 import { runDeployCommand } from './deploy.js';
 import { runDevCommand } from './dev.js';
 import { runEscapeCommand } from './escape.js';
-import { assertRuntimeEnvironment, canWriteToDirectory } from './wrangler.js';
+import {
+  assertRuntimeEnvironment,
+  canWriteToDirectory,
+  discoverExistingProjects,
+  type ExistingProjectInfo,
+} from './wrangler.js';
+
+async function promptExistingProjectAction(project: ExistingProjectInfo): Promise<void> {
+  const folder = path.basename(project.dir);
+  const label = project.target ? `${TARGETS[project.target].displayName} (${folder})` : folder;
+  const action = await select<'dev' | 'deploy' | 'exit'>({
+    message: `Open ${label} — what would you like to do?`,
+    options: [
+      {
+        value: 'dev',
+        label: 'Preview locally',
+        hint: 'Starts your saved local preview on your computer',
+      },
+      {
+        value: 'deploy',
+        label: project.isDeployed
+          ? 'Deploy / update live on Cloudflare ($0.00/mo)'
+          : 'Deploy to Cloudflare Workers now ($0.00/mo)',
+        hint: project.isDeployed
+          ? 'Updates your existing live app (keeps database intact)'
+          : 'Creates a live public URL anyone can visit',
+      },
+      {
+        value: 'exit',
+        label: 'Exit',
+      },
+    ],
+  });
+  if (isCancel(action) || action === 'exit') return;
+  if (action === 'deploy') {
+    await runDeployCommand(project.dir);
+  } else {
+    await runDevCommand(project.dir);
+  }
+}
 
 export async function runWizardCommand(): Promise<void> {
   intro(
@@ -29,6 +68,44 @@ export async function runWizardCommand(): Promise<void> {
   await assertRuntimeEnvironment();
 
   let baseDir = process.cwd();
+  const initialProjects = await discoverExistingProjects(baseDir);
+  if (initialProjects.length === 1 && initialProjects[0]!.isCurrentDir) {
+    await promptExistingProjectAction(initialProjects[0]!);
+    return;
+  }
+
+  if (initialProjects.length > 0) {
+    const pick = await select<string>({
+      message: 'Existing apps found — resume one or set up a new tool?',
+      options: [
+        ...initialProjects.map((p) => {
+          const folder = path.basename(p.dir);
+          const toolName = p.target ? TARGETS[p.target].displayName : p.name;
+          return {
+            value: p.dir,
+            label: `${folder} (${toolName})`,
+            hint: p.isDeployed ? 'Deployed — preview or update live' : 'Local — preview or deploy live',
+          };
+        }),
+        {
+          value: '__new__',
+          label: 'Set up a new SaaS replacement',
+          hint: 'Linktree, Typeform, Bitly, UptimeRobot, or Calendly',
+        },
+      ],
+    });
+    if (isCancel(pick)) {
+      cancel('Cancelled.');
+      return;
+    }
+    if (pick !== '__new__') {
+      const selected = initialProjects.find((p) => p.dir === pick);
+      if (selected) {
+        await promptExistingProjectAction(selected);
+        return;
+      }
+    }
+  }
   if (!(await canWriteToDirectory(baseDir))) {
     const suggestedDir = path.join(os.homedir(), 'ihatesaas-apps');
     console.log(

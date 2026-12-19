@@ -13,6 +13,7 @@ import {
   assertSupportedNodeVersion,
   canWriteToDirectory,
   checkRuntimeEnvironment,
+  discoverExistingProjects,
   extractCreatedDatabaseId,
   extractDatabaseIdFromJson,
   extractDeployedUrl,
@@ -507,5 +508,27 @@ describe('wrangler helpers', () => {
     });
     expect(missingNpm.ok).toBe(false);
     expect(missingNpm.issues[0]).toContain('npm was not found');
+
+    // discoverExistingProjects finds child app folders and detects current project dir
+    const workspaceDir = await makeTempDir('ihatesaas-discover-');
+    const calDir = path.join(workspaceDir, 'ihatesaas-calendly');
+    await mkdir(calDir, { recursive: true });
+    await writeFile(
+      path.join(calDir, 'wrangler.toml'),
+      buildWranglerToml('calendly', 'ihatesaas-calendly'),
+      'utf8',
+    );
+    const nonAppDir = path.join(workspaceDir, 'random-folder');
+    await mkdir(nonAppDir, { recursive: true });
+
+    const found = await discoverExistingProjects(workspaceDir);
+    expect(found).toHaveLength(1);
+    expect(found[0]!.target).toBe('calendly');
+    expect(found[0]!.isCurrentDir).toBe(false);
+    expect(found[0]!.isDeployed).toBe(false);
+
+    const inside = await discoverExistingProjects(calDir);
+    expect(inside).toHaveLength(1);
+    expect(inside[0]!.isCurrentDir).toBe(true);
   });
 });
