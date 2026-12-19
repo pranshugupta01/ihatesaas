@@ -251,3 +251,12 @@ ihatesaas/
 │   └── calendly/       # Hono + D1 booking, slot calculator & RFC 5545 .ics Worker
 └── tests/              # Offline anonymized fixtures, node:sqlite D1 shim, unit & template suites
 ```
+
+---
+
+## Support
+
+If `ihatesaas` saved you money on recurring SaaS subscriptions, consider supporting development:
+
+[![GitHub Sponsors](https://img.shields.io/badge/GitHub%20Sponsors-pranshugupta01-EA4AAA?style=flat-square&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/pranshugupta01)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-pranshugupta-FFDD00?style=flat-square&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/pranshugupta)
