@@ -686,9 +686,13 @@ app.post('/api/f/:slug/submit', async (c) => {
 
   let body: Record<string, unknown>;
   try {
-    body = (await c.req.json()) as Record<string, unknown>;
+    const parsed = (await c.req.json()) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return c.json({ error: 'Please send a valid JSON object.' }, 400);
+    }
+    body = parsed as Record<string, unknown>;
   } catch {
-    return c.json({ error: 'Invalid JSON body' }, 400);
+    return c.json({ error: 'Please send valid JSON data.' }, 400);
   }
 
   const rawAnswers =
@@ -702,7 +706,18 @@ app.post('/api/f/:slug/submit', async (c) => {
 
   for (const field of fields) {
     const val = rawAnswers[field.id];
-    const strVal = val === null || val === undefined ? '' : String(val).trim();
+    const isPrimitive =
+      typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean';
+    if (val !== undefined && val !== null && !isPrimitive && !Array.isArray(val)) {
+      fieldErrors[field.id] = `Please enter a valid answer for ${field.title}.`;
+      continue;
+    }
+    const strVal =
+      val === null || val === undefined
+        ? ''
+        : Array.isArray(val)
+          ? val.map((item) => (item === null || item === undefined ? '' : String(item))).join(', ').trim()
+          : String(val).trim();
 
     if (field.required && strVal.length === 0) {
       fieldErrors[field.id] = `${field.title} is required.`;

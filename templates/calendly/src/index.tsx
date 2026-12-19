@@ -688,11 +688,20 @@ app.post('/api/book', async (c) => {
   }
 
   const bookingId = crypto.randomUUID();
-  await c.env.DB.prepare(
-    "INSERT INTO bookings (id, event_slug, guest_name, guest_email, notes, start_utc, end_utc, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'confirmed')",
+  const insertRes = await c.env.DB.prepare(
+    `INSERT INTO bookings (id, event_slug, guest_name, guest_email, notes, start_utc, end_utc, status)
+     SELECT ?, ?, ?, ?, ?, ?, ?, 'confirmed'
+     WHERE NOT EXISTS (
+       SELECT 1 FROM bookings
+       WHERE status = 'confirmed' AND start_utc < ? AND end_utc > ?
+     )`,
   )
-    .bind(bookingId, eventType.slug, guestName, guestEmail, notes, startUtc, endUtc)
+    .bind(bookingId, eventType.slug, guestName, guestEmail, notes, startUtc, endUtc, endUtc, startUtc)
     .run();
+
+  if ((insertRes.meta?.changes ?? 0) === 0) {
+    return c.json({ error: 'This time slot was just booked. Please select another time.' }, 409);
+  }
 
   const meetingUrl = eventType.meeting_url || host.meeting_url || null;
   const googleCalUrl = buildGoogleCalUrl({
@@ -993,6 +1002,7 @@ app.get('/:slug', async (c) => {
             const slug = ${JSON.stringify(eventType.slug).replace(/</g, '\\u003c')};
             const tzSelect = document.getElementById('visitor-tz');
             let visitorTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+            if (visitorTz === 'Asia/Calcutta') visitorTz = 'Asia/Kolkata';
             let use24h = false;
 
             const tzOptions = (typeof Intl.supportedValuesOf === 'function')

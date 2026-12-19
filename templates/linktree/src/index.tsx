@@ -276,9 +276,12 @@ mountAdminArea(
 
       if (!title || !safeUrl) {
         if (isJson) {
-          return c.json({ error: 'Valid title and http/https URL are required.' }, 400);
+          return c.json(
+            { error: 'Please enter a title and a valid web URL starting with http:// or https://.' },
+            400,
+          );
         }
-        return c.redirect(`${base}?error=Valid+title+and+http%2Fhttps+URL+required`, 302);
+        return c.redirect(`${base}?error=Please+enter+a+title+and+a+valid+URL`, 302);
       }
 
       const maxPos = await c.env.DB.prepare('SELECT COALESCE(MAX(position), -1) AS m FROM links')

@@ -7,8 +7,10 @@ import { linktreeAdapter } from '../packages/cli/src/adapters/linktree.js';
 import { typeformAdapter } from '../packages/cli/src/adapters/typeform.js';
 import { uptimerobotAdapter } from '../packages/cli/src/adapters/uptimerobot.js';
 import bitlyApp from '../templates/bitly/src/index.js';
+import { renderQrSvg } from '../templates/bitly/src/qr.js';
 import { parseIcsBusyBlocks } from '../templates/calendly/src/ics.js';
 import calendlyApp from '../templates/calendly/src/index.js';
+import { computeAvailableSlots } from '../templates/calendly/src/slots.js';
 import linktreeApp from '../templates/linktree/src/index.js';
 import typeformApp from '../templates/typeform/src/index.js';
 import uptimerobotWorker, {
@@ -300,6 +302,28 @@ describe('templates/typeform', () => {
     );
     expect(invalidSubmit.status).toBe(400);
 
+    const nullBodySubmit = await typeformApp.request(
+      '/api/f/product-feedback/submit',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: 'null',
+      },
+      env,
+    );
+    expect(nullBodySubmit.status).toBe(400);
+
+    const objAnswerSubmit = await typeformApp.request(
+      '/api/f/product-feedback/submit',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ answers: { f_name: { bad: true } } }),
+      },
+      env,
+    );
+    expect(objAnswerSubmit.status).toBe(400);
+
     const validSubmit = await typeformApp.request(
       '/api/f/product-feedback/submit',
       {
@@ -511,5 +535,88 @@ describe('templates/calendly', () => {
     expect(bookingHtml).toContain('Video link included');
     expect(bookingHtml).toContain('id="visitor-tz"');
     expect(bookingHtml).toContain('id="fmt-24"');
+
+    // Plain-English validation error (no raw field names)
+    const badEmailRes = await calendlyApp.request(
+      '/api/book',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          eventSlug: 'deep-dive',
+          guestName: 'Test',
+          guestEmail: 'j@ema',
+          startUtc: chosen.startUtc,
+        }),
+      },
+      env,
+    );
+    expect(badEmailRes.status).toBe(400);
+    const badEmailJson = (await badEmailRes.json()) as { error: string };
+    expect(badEmailJson.error).toContain('valid email address');
+    expect(badEmailJson.error).not.toContain('guestEmail');
+  });
+
+  it('deduplicates overlapping availability rules and encodes valid ISO QR format info', async () => {
+    const slots = computeAvailableSlots({
+      year: 2027,
+      month: 1,
+      durationMin: 30,
+      hostTimezone: 'UTC',
+      rules: [
+        { dayOfWeek: 1, startTime: '09:00', endTime: '11:00' },
+        { dayOfWeek: 1, startTime: '09:00', endTime: '11:00' },
+        { dayOfWeek: 1, startTime: '10:00', endTime: '12:00' },
+      ],
+      busyIntervals: [],
+      nowMs: Date.UTC(2027, 0, 1),
+    });
+    const starts = slots.map((s) => s.startUtc);
+    expect(new Set(starts).size).toBe(starts.length);
+
+    // Verify Bitly QR format info copies match and pass BCH(15,5) syndrome check
+    const svg = renderQrSvg('https://example.com');
+    const total = Number(svg.match(/viewBox="0 0 (\d+)/)![1]);
+    const n = total - 8;
+    const grid = Array.from({ length: n }, () => new Array<number>(n).fill(0));
+    for (const m of svg.matchAll(/M(\d+),(\d+)h1v1h-1z/g)) {
+      grid[Number(m[2]) - 4]![Number(m[1]) - 4] = 1;
+    }
+    let copy1 = 0;
+    for (let i = 0; i <= 5; i++) copy1 = (copy1 << 1) | grid[8]![i]!;
+    copy1 = (copy1 << 1) | grid[8]![7]!;
+    copy1 = (copy1 << 1) | grid[8]![8]!;
+    copy1 = (copy1 << 1) | grid[7]![8]!;
+    for (let i = 5; i >= 0; i--) copy1 = (copy1 << 1) | grid[i]![8]!;
+
+    let copy2 = 0;
+    for (let i = 0; i <= 6; i++) copy2 = (copy2 << 1) | grid[n - 1 - i]![8]!;
+    for (let i = 0; i <= 7; i++) copy2 = (copy2 << 1) | grid[8]![n - 8 + i]!;
+
+    expect(copy1).toBe(copy2);
+    const unmasked = copy1 ^ 0x5412;
+    let rem = unmasked;
+    for (let i = 14; i >= 10; i--) {
+      if ((rem >>> i) & 1) rem ^= 0x537 << (i - 10);
+    }
+    expect(rem).toBe(0);
+    expect(unmasked >>> 13).toBe(0); // ECC Level M
+
+    // Bitly admin path collision guard
+    const { d1 } = createSqliteD1Shim([initSql('bitly')]);
+    const env = { DB: d1, ADMIN_TOKEN, ADMIN_PATH: 'secret-panel' };
+    const collisionRes = await bitlyApp.request(
+      '/secret-panel/api/links',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${ADMIN_TOKEN}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ slug: 'secret-panel', long_url: 'https://example.com' }),
+      },
+      env,
+    );
+    expect(collisionRes.status).toBe(400);
   });
 });

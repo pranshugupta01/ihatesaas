@@ -187,8 +187,11 @@ mountAdminArea(
       const safeUrl = normalizeSafeHttpUrl(rawUrl);
       if (!name || !safeUrl) {
         return isJson
-          ? c.json({ error: 'Valid name and http/https url required.' }, 400)
-          : c.redirect(`${base}?error=Valid+name+and+http%2Fhttps+URL+required`, 302);
+          ? c.json(
+              { error: 'Please enter a monitor name and a valid URL starting with http:// or https://.' },
+              400,
+            )
+          : c.redirect(`${base}?error=Please+enter+a+name+and+a+valid+URL`, 302);
       }
 
       const rawStatus = Number(body.expected_status ?? 200);
