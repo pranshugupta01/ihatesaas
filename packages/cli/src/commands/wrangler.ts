@@ -9,6 +9,14 @@ import { isTargetId, TARGETS, type TargetId } from '../adapters/types.js';
 
 export const MIN_NODE_MAJOR = 22;
 export const MIN_NODE_MINOR = 19;
+export const MIN_NPM_MAJOR = 9;
+
+export interface RuntimeEnvironmentReport {
+  ok: boolean;
+  nodeVersion: string;
+  npmVersion: string | null;
+  issues: string[];
+}
 
 export function parseNodeVersion(version: string): { major: number; minor: number; patch: number } | null {
   const match = version.replace(/^v/, '').match(/^(\d+)\.(\d+)\.(\d+)/);
@@ -32,6 +40,62 @@ export function assertSupportedNodeVersion(version = process.versions.node): voi
     throw new Error(
       `ihatesaas requires Node.js >= ${MIN_NODE_MAJOR}.${MIN_NODE_MINOR}.0 (detected v${version}). ` +
         `Cloudflare Wrangler requires Node >= 22.19. Install Node 24 LTS from https://nodejs.org/en/download, reopen your terminal, and try again.`,
+    );
+  }
+}
+
+export async function checkRuntimeEnvironment(opts?: {
+  nodeVersion?: string;
+  getNpmVersion?: () => Promise<string | null>;
+}): Promise<RuntimeEnvironmentReport> {
+  const nodeVersion = opts?.nodeVersion ?? process.versions.node;
+  const issues: string[] = [];
+
+  if (!isSupportedNodeVersion(nodeVersion)) {
+    issues.push(
+      `Node.js v${nodeVersion} is too old (requires >= ${MIN_NODE_MAJOR}.${MIN_NODE_MINOR}.0). Install Node 24 LTS from https://nodejs.org/en/download and reopen your terminal.`,
+    );
+  }
+
+  let npmVersion: string | null = null;
+  try {
+    if (opts?.getNpmVersion) {
+      npmVersion = await opts.getNpmVersion();
+    } else {
+      const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+      const res = await runCommandCapture(npmCmd, ['--version'], { cwd: process.cwd() });
+      npmVersion = res.code === 0 ? res.stdout.trim() || null : null;
+    }
+  } catch {
+    npmVersion = null;
+  }
+
+  if (!npmVersion) {
+    issues.push(
+      `npm was not found on your PATH. Reinstall Node 24 LTS from https://nodejs.org/en/download (includes npm) and reopen your terminal.`,
+    );
+  } else {
+    const parsedNpm = parseNodeVersion(npmVersion);
+    if (parsedNpm && parsedNpm.major < MIN_NPM_MAJOR) {
+      issues.push(
+        `npm v${npmVersion} is too old (requires >= ${MIN_NPM_MAJOR}.0.0). Run "npm install -g npm@latest" or install Node 24 LTS.`,
+      );
+    }
+  }
+
+  return {
+    ok: issues.length === 0,
+    nodeVersion,
+    npmVersion,
+    issues,
+  };
+}
+
+export async function assertRuntimeEnvironment(): Promise<void> {
+  const report = await checkRuntimeEnvironment();
+  if (!report.ok) {
+    throw new Error(
+      `Missing or outdated requirements before starting:\n${report.issues.map((i) => `  - ${i}`).join('\n')}`,
     );
   }
 }

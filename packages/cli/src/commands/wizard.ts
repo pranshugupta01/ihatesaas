@@ -20,12 +20,13 @@ import {
 import { runDeployCommand } from './deploy.js';
 import { runDevCommand } from './dev.js';
 import { runEscapeCommand } from './escape.js';
-import { canWriteToDirectory } from './wrangler.js';
+import { assertRuntimeEnvironment, canWriteToDirectory } from './wrangler.js';
 
 export async function runWizardCommand(): Promise<void> {
   intro(
     `${pc.bold(pc.green('ihatesaas'))} ${pc.dim('— Replace paid SaaS with $0/mo Cloudflare Workers + D1')}`,
   );
+  await assertRuntimeEnvironment();
 
   let baseDir = process.cwd();
   if (!(await canWriteToDirectory(baseDir))) {

@@ -3,6 +3,7 @@ import pc from 'picocolors';
 import type { TargetId } from '../adapters/types.js';
 import { runDeployCommand } from './deploy.js';
 import {
+  assertRuntimeEnvironment,
   ensureProjectDependencies,
   findFreePort,
   formatNextStepCommands,
@@ -30,6 +31,7 @@ export async function runDevCommand(
   options: { skipPostPrompt?: boolean } = {},
 ): Promise<void> {
   const project = await loadWranglerProject(dirArg);
+  await assertRuntimeEnvironment();
   await ensureProjectDependencies(project.dir);
   const wrangler = resolveWranglerBin(project.dir);
 

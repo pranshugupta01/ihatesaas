@@ -9,6 +9,7 @@ import { TARGETS } from '../adapters/types.js';
 import { renderAsciiReceipt } from '../receipt/render.js';
 import { recordDeployment } from '../receipt/store.js';
 import {
+  assertRuntimeEnvironment,
   ensureProjectDependencies,
   extractCreatedDatabaseId,
   extractDatabaseIdFromJson,
@@ -61,6 +62,7 @@ async function findExistingDatabaseId(
 
 export async function runDeployCommand(dirArg = '.'): Promise<void> {
   const project = await loadWranglerProject(dirArg);
+  await assertRuntimeEnvironment();
   await ensureProjectDependencies(project.dir);
   const wrangler = resolveWranglerBin(project.dir);
 

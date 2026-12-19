@@ -12,6 +12,7 @@ import { getPreferredDevPort } from '../packages/cli/src/commands/dev.js';
 import {
   assertSupportedNodeVersion,
   canWriteToDirectory,
+  checkRuntimeEnvironment,
   extractCreatedDatabaseId,
   extractDatabaseIdFromJson,
   extractDeployedUrl,
@@ -485,5 +486,26 @@ describe('wrangler helpers', () => {
     ];
     expect(new Set(toolPorts).size).toBe(5);
     expect(getPreferredDevPort(null)).toBe(8787);
+
+    const okEnv = await checkRuntimeEnvironment({
+      nodeVersion: '24.21.0',
+      getNpmVersion: async () => '11.2.0',
+    });
+    expect(okEnv.ok).toBe(true);
+    expect(okEnv.issues).toHaveLength(0);
+
+    const badEnv = await checkRuntimeEnvironment({
+      nodeVersion: '20.18.0',
+      getNpmVersion: async () => '8.19.4',
+    });
+    expect(badEnv.ok).toBe(false);
+    expect(badEnv.issues).toHaveLength(2);
+
+    const missingNpm = await checkRuntimeEnvironment({
+      nodeVersion: '24.21.0',
+      getNpmVersion: async () => null,
+    });
+    expect(missingNpm.ok).toBe(false);
+    expect(missingNpm.issues[0]).toContain('npm was not found');
   });
 });
