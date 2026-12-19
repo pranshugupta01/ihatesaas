@@ -8,6 +8,7 @@ import {
   isLikelyPlaceholderUrl,
   stripSurroundingQuotes,
 } from '../packages/cli/src/adapters/utils.js';
+import { isSafeToDeleteDir } from '../packages/cli/src/commands/delete.js';
 import { getPreferredDevPort } from '../packages/cli/src/commands/dev.js';
 import {
   assertSupportedNodeVersion,
@@ -36,6 +37,7 @@ import {
 import {
   loadReceiptHistory,
   recordDeployment,
+  removeDeployment,
 } from '../packages/cli/src/receipt/store.js';
 import {
   buildWranglerToml,
@@ -531,5 +533,40 @@ describe('wrangler helpers', () => {
     const inside = await discoverExistingProjects(calDir);
     expect(inside).toHaveLength(1);
     expect(inside[0]!.isCurrentDir).toBe(true);
+
+    // isSafeToDeleteDir blocks root, home dir, cwd, and ancestors of cwd
+    expect(isSafeToDeleteDir('/', '/tmp/app', '/home/user')).toBe(false);
+    expect(isSafeToDeleteDir('/home/user', '/tmp/app', '/home/user')).toBe(false);
+    expect(isSafeToDeleteDir('/tmp/app', '/tmp/app', '/home/user')).toBe(false);
+    expect(isSafeToDeleteDir('/tmp', '/tmp/app', '/home/user')).toBe(false);
+    expect(isSafeToDeleteDir('/tmp/app', '/tmp', '/home/user')).toBe(true);
+
+    // removeDeployment deletes only the matching outDir receipt entry
+    const prevHome = process.env.IHATESAAS_HOME;
+    const histDir = await makeTempDir('ihatesaas-hist-');
+    process.env.IHATESAAS_HOME = histDir;
+    try {
+      await recordDeployment({
+        target: 'calendly',
+        displayName: 'Calendly',
+        monthlyCostUsd: 12,
+        deployedUrl: 'https://cal.test.workers.dev',
+        outDir: calDir,
+      });
+      await recordDeployment({
+        target: 'bitly',
+        displayName: 'Bitly',
+        monthlyCostUsd: 10,
+        deployedUrl: 'https://go.test.workers.dev',
+        outDir: path.join(workspaceDir, 'ihatesaas-bitly'),
+      });
+      const res = await removeDeployment({ outDir: calDir });
+      expect(res.removed).toBe(1);
+      expect(res.remaining).toHaveLength(1);
+      expect(res.remaining[0]!.target).toBe('bitly');
+    } finally {
+      if (prevHome === undefined) delete process.env.IHATESAAS_HOME;
+      else process.env.IHATESAAS_HOME = prevHome;
+    }
   });
 });
