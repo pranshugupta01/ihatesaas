@@ -19,7 +19,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261214.1",
     "@types/node": "^22.13.4",
-    "hono": "^4.7.4",
+    "hono": "^5.0.3",
     "typescript": "^5.7.3",
     "vitest": "^3.0.7",
     "wrangler": "^4.174.0"
