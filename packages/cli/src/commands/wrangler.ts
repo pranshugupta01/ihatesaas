@@ -1,9 +1,141 @@
 import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isTargetId, TARGETS, type TargetId } from '../adapters/types.js';
+
+export const MIN_NODE_MAJOR = 22;
+export const MIN_NODE_MINOR = 19;
+
+export function parseNodeVersion(version: string): { major: number; minor: number; patch: number } | null {
+  const match = version.replace(/^v/, '').match(/^(\d+)\.(\d+)\.(\d+)/);
+  if (!match) return null;
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+  };
+}
+
+export function isSupportedNodeVersion(version = process.versions.node): boolean {
+  const parsed = parseNodeVersion(version);
+  if (!parsed) return true;
+  if (parsed.major > MIN_NODE_MAJOR) return true;
+  return parsed.major === MIN_NODE_MAJOR && parsed.minor >= MIN_NODE_MINOR;
+}
+
+export function assertSupportedNodeVersion(version = process.versions.node): void {
+  if (!isSupportedNodeVersion(version)) {
+    throw new Error(
+      `ihatesaas requires Node.js >= ${MIN_NODE_MAJOR}.${MIN_NODE_MINOR}.0 (detected v${version}). ` +
+        `Cloudflare Wrangler requires Node >= 22.19. Install Node 24 LTS from https://nodejs.org/en/download, reopen your terminal, and try again.`,
+    );
+  }
+}
+
+export function quoteWinArg(arg: string): string {
+  if (arg.length === 0) return '""';
+  if (!/[\s"&|<>^()]/.test(arg)) return arg;
+  return `"${arg.replace(/"/g, '""')}"`;
+}
+
+export function prepareSpawn(
+  command: string,
+  args: string[],
+  platform: NodeJS.Platform = process.platform,
+): { command: string; args: string[]; shell: boolean } {
+  const isWinCmd =
+    platform === 'win32' &&
+    (/\.(cmd|bat)$/i.test(command) || command === 'npm' || command === 'npx');
+  if (!isWinCmd) {
+    return { command, args, shell: false };
+  }
+  const normalizedCommand =
+    command === 'npm' ? 'npm.cmd' : command === 'npx' ? 'npx.cmd' : command;
+  return {
+    command: quoteWinArg(normalizedCommand),
+    args: args.map(quoteWinArg),
+    shell: true,
+  };
+}
+
+export function quoteShellPath(targetPath: string): string {
+  if (!/[\s"'$`();&|<>]/.test(targetPath)) return targetPath;
+  return `"${targetPath.replace(/"/g, '\\"')}"`;
+}
+
+export function formatNextStepCommands(
+  cwd: string,
+  outDir: string,
+  subcommand: 'dev' | 'deploy' = 'dev',
+): string[] {
+  const relDir = path.relative(cwd, outDir);
+  const cdTarget = !relDir ? '.' : relDir.startsWith('..') ? outDir : relDir;
+  const lines: string[] = [];
+  if (cdTarget !== '.') {
+    lines.push(`cd ${quoteShellPath(cdTarget)}`);
+  }
+  lines.push(`npx ihatesaas ${subcommand}`);
+  if (subcommand === 'dev') {
+    lines.push('npx ihatesaas deploy');
+  }
+  return lines;
+}
+
+export async function canWriteToDirectory(targetDir: string): Promise<boolean> {
+  let probeDir = path.resolve(targetDir);
+  while (!existsSync(probeDir)) {
+    const parent = path.dirname(probeDir);
+    if (parent === probeDir) break;
+    probeDir = parent;
+  }
+  const probeFile = path.join(
+    probeDir,
+    `.ihatesaas-write-test-${crypto.randomUUID()}.tmp`,
+  );
+  try {
+    await writeFile(probeFile, '', { encoding: 'utf8', mode: 0o600 });
+    await rm(probeFile, { force: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function assertWritableDirectory(targetDir: string): Promise<void> {
+  const ok = await canWriteToDirectory(targetDir);
+  if (!ok) {
+    throw new Error(
+      `Cannot write to "${path.resolve(targetDir)}". Choose a writable folder (for example your Documents or Desktop folder) or pass --out <path>.`,
+    );
+  }
+}
+
+function tryListenPort(port: number, host = '127.0.0.1'): Promise<number | null> {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.unref();
+    server.on('error', () => resolve(null));
+    server.listen(port, host, () => {
+      const address = server.address();
+      const boundPort = address && typeof address === 'object' ? address.port : null;
+      server.close(() => resolve(boundPort));
+    });
+  });
+}
+
+export async function findFreePort(preferredPort = 8787, maxAttempts = 20): Promise<number> {
+  for (let offset = 0; offset < maxAttempts; offset += 1) {
+    const port = await tryListenPort(preferredPort + offset);
+    if (port !== null) return port;
+  }
+  const ephemeral = await tryListenPort(0);
+  if (ephemeral !== null) return ephemeral;
+  return preferredPort;
+}
 
 export interface WranglerProjectConfig {
   dir: string;
@@ -49,8 +181,9 @@ export async function ensureProjectDependencies(projectDir: string): Promise<voi
     return;
   }
   console.log('Installing project dependencies (hono + wrangler)...');
+  const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
   const res = await runCommandCapture(
-    'npm',
+    npmCmd,
     ['install', '--no-audit', '--no-fund'],
     { cwd: projectDir },
   );
@@ -237,10 +370,12 @@ export function runCommandCapture(
   options: { cwd: string; stdinInput?: string },
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
+    const prepared = prepareSpawn(command, args);
+    const child = spawn(prepared.command, prepared.args, {
       cwd: options.cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
       env: buildChildEnv(),
+      shell: prepared.shell,
     });
 
     let stdout = '';
@@ -270,10 +405,12 @@ export function runCommandLiveCapture(
   cwd: string,
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
+    const prepared = prepareSpawn(command, args);
+    const child = spawn(prepared.command, prepared.args, {
       cwd,
       stdio: ['inherit', 'pipe', 'pipe'],
       env: buildChildEnv(),
+      shell: prepared.shell,
     });
 
     let stdout = '';
@@ -301,10 +438,12 @@ export function runCommandInteractive(
   extraEnv?: Record<string, string>,
 ): Promise<number> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
+    const prepared = prepareSpawn(command, args);
+    const child = spawn(prepared.command, prepared.args, {
       cwd,
       stdio: 'inherit',
       env: extraEnv ? { ...buildChildEnv(), ...extraEnv } : buildChildEnv(),
+      shell: prepared.shell,
     });
     child.on('error', reject);
     child.on('close', (code) => {

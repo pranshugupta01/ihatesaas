@@ -612,8 +612,17 @@ app.post('/api/book', async (c) => {
   const notes = typeof body.notes === 'string' && body.notes.trim() ? body.notes.trim() : null;
   const startUtcRaw = typeof body.startUtc === 'string' ? body.startUtc.trim() : '';
 
-  if (!eventSlug || !guestName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guestEmail) || !startUtcRaw) {
-    return c.json({ error: 'Valid eventSlug, guestName, guestEmail, and startUtc are required.' }, 400);
+  if (!eventSlug) {
+    return c.json({ error: 'Please choose a valid meeting type.' }, 400);
+  }
+  if (!guestName) {
+    return c.json({ error: 'Please enter your name.' }, 400);
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guestEmail)) {
+    return c.json({ error: 'Please enter a valid email address (for example, you@example.com).' }, 400);
+  }
+  if (!startUtcRaw) {
+    return c.json({ error: 'Please select a date and time slot.' }, 400);
   }
 
   const startMs = Date.parse(startUtcRaw);
@@ -842,7 +851,13 @@ app.get('/:slug', async (c) => {
           }
           .day-btn.avail:hover { border-color: var(--border-strong); transform: translateY(-1px); }
           .day-btn.selected { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
-          .slot-list { display: grid; gap: 8px; max-height: 350px; overflow-y: auto; padding-right: 2px; }
+          .slot-list {
+            display: grid; gap: 8px; max-height: 350px; overflow-y: auto; padding-right: 4px;
+            scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent;
+          }
+          .slot-list::-webkit-scrollbar { width: 6px; }
+          .slot-list::-webkit-scrollbar-track { background: transparent; }
+          .slot-list::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 999px; }
           .slot-btn {
             width: 100%; justify-content: center; border-radius: 10px; min-height: 40px;
             font-family: var(--font-mono); font-size: 0.875rem; font-variant-numeric: tabular-nums;

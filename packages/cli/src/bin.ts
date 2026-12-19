@@ -8,6 +8,9 @@ import { runEscapeCommand, type EscapeCommandOptions } from './commands/escape.j
 import { runListCommand } from './commands/list.js';
 import { runReceiptCommand } from './commands/receipt.js';
 import { runWizardCommand } from './commands/wizard.js';
+import { assertSupportedNodeVersion } from './commands/wrangler.js';
+
+assertSupportedNodeVersion();
 
 const program = new Command();
 
@@ -38,7 +41,7 @@ program
 
 program
   .command('dev [dir]')
-  .description('Apply local D1 migrations and start wrangler dev on port 8787')
+  .description('Apply local D1 migrations and start a local preview server')
   .action(async (dir?: string) => {
     await runDevCommand(dir);
   });
