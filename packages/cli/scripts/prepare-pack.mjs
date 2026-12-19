@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { cp, rm } from 'node:fs/promises';
+import { cp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -20,5 +20,8 @@ await cp(srcTemplates, destTemplates, {
 const srcReadme = path.join(repoRoot, 'README.md');
 const destReadme = path.join(cliDir, 'README.md');
 if (existsSync(srcReadme)) {
-  await cp(srcReadme, destReadme, { force: true });
+  const readme = await readFile(srcReadme, 'utf8');
+  const rawBase = 'https://raw.githubusercontent.com/pranshugupta01/ihatesaas/main/docs/assets/';
+  const npmReadme = readme.replaceAll('src="docs/assets/', `src="${rawBase}`).replaceAll('](docs/assets/', `](${rawBase}`);
+  await writeFile(destReadme, npmReadme, 'utf8');
 }

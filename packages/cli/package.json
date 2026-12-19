@@ -1,6 +1,6 @@
 {
   "name": "ihatesaas",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Escape paid SaaS subscriptions by migrating your data into self-hosted Cloudflare Workers + D1 micro-apps.",
   "license": "MIT",
   "keywords": [
