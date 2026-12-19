@@ -294,22 +294,22 @@ function buildQrMatrix(text: string): Uint8Array[] {
       row.map((val, c) => (reserved[r]![c] ? val : val ^ (maskFn(mask, r, c) ? 1 : 0))),
     );
     const fmt = computeFormatBits(mask);
+    const fmtBit = (i: number) => (((fmt >>> i) & 1) === 1 ? 1 : 0);
+    // Copy 1 (top-left): horizontal (8,0..5)=bits 14..9, (8,7)=8, (8,8)=7; vertical (7,8)=6, (5..0,8)=5..0
     for (let i = 0; i <= 5; i++) {
-      const bit = ((fmt >>> i) & 1) === 1 ? 1 : 0;
-      grid[8]![i] = bit;
-      grid[n - 1 - i]![8] = bit;
+      grid[8]![i] = fmtBit(14 - i);
+      grid[i]![8] = fmtBit(i);
     }
-    grid[8]![7] = ((fmt >>> 6) & 1) === 1 ? 1 : 0;
-    grid[8]![8] = ((fmt >>> 7) & 1) === 1 ? 1 : 0;
-    grid[7]![8] = ((fmt >>> 8) & 1) === 1 ? 1 : 0;
-    for (let i = 9; i < 15; i++) {
-      const bit = ((fmt >>> i) & 1) === 1 ? 1 : 0;
-      grid[14 - i]![8] = bit;
-      grid[8]![n - 15 + i] = bit;
+    grid[8]![7] = fmtBit(8);
+    grid[8]![8] = fmtBit(7);
+    grid[7]![8] = fmtBit(6);
+    // Copy 2: bottom-left vertical (n-1..n-7,8)=bits 14..8; top-right horizontal (8,n-8..n-1)=bits 7..0
+    for (let i = 0; i <= 6; i++) {
+      grid[n - 1 - i]![8] = fmtBit(14 - i);
     }
-    grid[n - 7]![8] = ((fmt >>> 6) & 1) === 1 ? 1 : 0;
-    grid[8]![n - 8] = ((fmt >>> 7) & 1) === 1 ? 1 : 0;
-    grid[8]![n - 7] = ((fmt >>> 8) & 1) === 1 ? 1 : 0;
+    for (let i = 0; i <= 7; i++) {
+      grid[8]![n - 8 + i] = fmtBit(7 - i);
+    }
 
     const score = scoreMatrix(grid, n);
     if (score < bestScore) {

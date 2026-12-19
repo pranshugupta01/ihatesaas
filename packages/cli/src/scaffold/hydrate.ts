@@ -138,7 +138,7 @@ export function buildWranglerToml(
   }
 
   if (target === 'uptimerobot') {
-    lines.push('', '[triggers]', 'crons = ["* * * * *"]');
+    lines.push('', '[triggers]', 'crons = ["*/5 * * * *"]');
   }
 
   return lines.join('\n') + '\n';

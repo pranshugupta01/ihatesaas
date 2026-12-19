@@ -46,6 +46,7 @@ export function computeAvailableSlots(input: {
   const nowMs = input.nowMs ?? Date.now();
   const durationMs = Math.max(5, input.durationMin) * 60 * 1000;
   const slots: AvailableSlot[] = [];
+  const seenStartUtc = new Set<string>();
 
   for (let day = 1; day <= daysInMonth; day++) {
     const weekday = new Date(Date.UTC(input.year, input.month - 1, day)).getUTCDay();
@@ -89,15 +90,19 @@ export function computeAvailableSlots(input: {
           (b) => cursor < b.endMs && slotEnd > b.startMs,
         );
         if (!overlaps) {
-          slots.push({
-            date: dateStr,
-            startUtc: new Date(cursor).toISOString(),
-            endUtc: new Date(slotEnd).toISOString(),
-          });
+          const startIso = new Date(cursor).toISOString();
+          if (!seenStartUtc.has(startIso)) {
+            seenStartUtc.add(startIso);
+            slots.push({
+              date: dateStr,
+              startUtc: startIso,
+              endUtc: new Date(slotEnd).toISOString(),
+            });
+          }
         }
       }
     }
   }
 
-  return slots;
+  return slots.sort((a, b) => a.startUtc.localeCompare(b.startUtc));
 }

@@ -339,7 +339,7 @@ describe('hydrateProject', () => {
     expect(wranglerToml).toContain('[assets]');
 
     expect(buildWranglerToml('uptimerobot', 'ihatesaas-uptimerobot')).toContain(
-      'crons = ["* * * * *"]',
+      'crons = ["*/5 * * * *"]',
     );
 
     const secondOutDir = await makeTempDir('ihatesaas-out2-');

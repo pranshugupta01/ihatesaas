@@ -306,18 +306,23 @@ mountAdminArea(
       const safeLong = normalizeSafeHttpUrl(rawLong);
       if (!safeLong) {
         return isJson
-          ? c.json({ error: 'Valid http/https long_url is required.' }, 400)
-          : c.redirect(`${base}?error=Valid+http%2Fhttps+URL+is+required`, 302);
+          ? c.json({ error: 'Please enter a valid web URL starting with http:// or https://.' }, 400)
+          : c.redirect(`${base}?error=Please+enter+a+valid+URL+starting+with+http%3A%2F%2F+or+https%3A%2F%2F`, 302);
       }
 
+      const configuredAdminSlug = base.replace(/^\/+|\/+$/g, '').toLowerCase();
       let slug = typeof body.slug === 'string' ? body.slug.trim() : '';
       if (!slug) {
         slug = crypto.randomUUID().slice(0, 7);
       }
-      if (!SLUG_RE.test(slug) || RESERVED_SLUGS.has(slug.toLowerCase())) {
+      if (
+        !SLUG_RE.test(slug) ||
+        RESERVED_SLUGS.has(slug.toLowerCase()) ||
+        slug.toLowerCase() === configuredAdminSlug
+      ) {
         return isJson
-          ? c.json({ error: 'Invalid or reserved slug.' }, 400)
-          : c.redirect(`${base}?error=Invalid+or+reserved+slug`, 302);
+          ? c.json({ error: 'That short name is invalid or reserved. Please pick another.' }, 400)
+          : c.redirect(`${base}?error=That+short+name+is+invalid+or+reserved`, 302);
       }
 
       const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim() : null;
