@@ -449,7 +449,7 @@ describe('wrangler helpers', () => {
     expect(quoteShellPath('my app')).toBe('"my app"');
     const nextLines = formatNextStepCommands('/tmp', '/tmp/my app/ihatesaas-calendly', 'dev');
     expect(nextLines).toEqual([
-      'cd "my app/ihatesaas-calendly"',
+      `cd "${path.join('my app', 'ihatesaas-calendly')}"`,
       'npx ihatesaas dev',
       'npx ihatesaas deploy',
     ]);
