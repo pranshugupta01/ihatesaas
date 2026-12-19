@@ -1,0 +1,39 @@
+name: New SaaS Adapter
+description: Propose a new paid SaaS tool that ihatesaas should help users escape.
+labels: ["enhancement", "help wanted"]
+body:
+  - type: input
+    id: tool
+    attributes:
+      label: SaaS tool name & typical monthly price
+      placeholder: e.g. Mailchimp ($13–$20/mo)
+    validations:
+      required: true
+  - type: input
+    id: worker_name
+    attributes:
+      label: Suggested default Worker name
+      placeholder: e.g. mail, notes, analytics
+    validations:
+      required: true
+  - type: textarea
+    id: migration
+    attributes:
+      label: Deterministic migration source
+      description: How can users export data (API endpoint, CSV, JSON)? No AI scraping.
+    validations:
+      required: true
+  - type: textarea
+    id: limits
+    attributes:
+      label: Cloudflare Free Tier fit
+      description: Confirm how it stays within 100K req/day, 10ms CPU/req, 50 outbound subrequests, and 500 MB D1.
+    validations:
+      required: true
+  - type: checkboxes
+    id: volunteer
+    attributes:
+      label: Contribution
+      options:
+        - label: I'm interested in opening a PR for this adapter
+          required: false
