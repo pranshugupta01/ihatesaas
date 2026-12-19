@@ -13,13 +13,13 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/pranshugupta01/ihatesaas.git",
+    "url": "git+https://github.com/pranshugupta01/ihatesaas.git",
     "directory": "packages/cli"
   },
   "homepage": "https://github.com/pranshugupta01/ihatesaas#readme",
   "type": "module",
   "bin": {
-    "ihatesaas": "./dist/bin.js"
+    "ihatesaas": "dist/bin.js"
   },
   "files": [
     "dist",
