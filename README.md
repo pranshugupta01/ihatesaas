@@ -26,7 +26,7 @@ npx ihatesaas
 
 ## What Is `ihatesaas`?
 
-`ihatesaas` (`saas.ihate.in`) is a **100% local, zero-AI-dependency TypeScript CLI** that helps indie founders and individuals stop paying monthly rent for simple utility SaaS tools:
+`ihatesaas` is a **100% local, zero-AI-dependency TypeScript CLI** that helps indie founders and individuals stop paying monthly rent for simple utility SaaS tools:
 
 1. **Extracts** your existing links, forms, monitors, schedules, and responses from **5 paid SaaS tools** (`linktree`, `typeform`, `bitly`, `uptimerobot`, `calendly`) using deterministic adapters (API or CSV/JSON fallback).
 2. **Hydrates** a self-contained, purpose-built **Hono v4 + Cloudflare Workers + D1 SQLite** micro-app pre-seeded with your real data.
@@ -143,7 +143,7 @@ npx ihatesaas receipt --svg ./kill-receipt.svg
 
 ## Architecture
 
-Every generated project is **100% self-contained** — you can copy `./ihatesaas-<target>` anywhere, push it to your own Git repository, and deploy independently without depending on the `ihatesaas` CLI.
+Every generated project is **100% self-contained** and runs directly on your own Cloudflare Free account with zero runtime dependency on external SaaS backends.
 
 ```mermaid
 flowchart LR
