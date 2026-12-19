@@ -1,3 +1,4 @@
+import { isCancel, text } from '@clack/prompts';
 import { z } from 'zod';
 import {
   sqlBool,
@@ -7,6 +8,7 @@ import {
 } from '../scaffold/sql-escape.js';
 import type { AdapterInput, EscapeAdapter, ThemeName } from './types.js';
 import {
+  AdapterUserCancelledError,
   fetchWithFriendlyErrors,
   isLikelyPlaceholderUrl,
   parseCsvFile,
@@ -15,6 +17,24 @@ import {
   sanitizeHttpUrl,
   slugify,
 } from './utils.js';
+
+function isValidTimeZone(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: trimmed });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function normalizeTimeZone(raw: string | undefined, fallback = 'UTC'): string {
+  const trimmed = raw?.trim() ?? '';
+  if (!trimmed) return fallback;
+  if (trimmed === 'Asia/Calcutta') return 'Asia/Kolkata';
+  return isValidTimeZone(trimmed) ? trimmed : fallback;
+}
 
 export interface CalendlyEventTypeRecord {
   slug: string;
@@ -317,7 +337,7 @@ export function buildCalendlyFreshData(input: {
   return {
     host: {
       name: hostName,
-      timezone: input.timezone?.trim() || 'UTC',
+      timezone: normalizeTimeZone(input.timezone),
       meetingUrl: safeMeetingUrl,
       theme: input.theme,
     },
@@ -361,17 +381,31 @@ export const calendlyAdapter: EscapeAdapter<CalendlyData> = {
     }
 
     if (input.fresh) {
-      const detectedTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+      const detectedTz = normalizeTimeZone(
+        Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+      );
       const name = await promptOptionalText({
         message: 'Your display name',
         placeholder: 'Your Name',
         defaultValue: 'Calendar Host',
       });
-      const timezone = await promptOptionalText({
-        message: 'Your timezone',
+      const enteredTz = await text({
+        message: 'Your timezone (IANA name, e.g. Asia/Kolkata, America/New_York, UTC)',
         placeholder: detectedTz,
         defaultValue: detectedTz,
+        validate: (val) => {
+          const trimmed = val.trim();
+          if (!trimmed) return undefined;
+          if (!isValidTimeZone(trimmed)) {
+            return `Invalid timezone "${trimmed}". Use an IANA name like Asia/Kolkata, America/New_York, Europe/London, or UTC.`;
+          }
+          return undefined;
+        },
       });
+      if (isCancel(enteredTz)) {
+        throw new AdapterUserCancelledError();
+      }
+      const timezone = normalizeTimeZone(enteredTz, detectedTz);
       const eventTitle = await promptOptionalText({
         message: 'First meeting type title',
         placeholder: '30-Min Intro Call',
