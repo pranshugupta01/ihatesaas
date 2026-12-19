@@ -1,9 +1,11 @@
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
-  esbuild: {
-    jsx: 'automatic',
-    jsxImportSource: 'hono/jsx',
+  oxc: {
+    jsx: {
+      runtime: 'automatic',
+      importSource: 'hono/jsx',
+    },
   },
   test: {
     environment: 'node',
