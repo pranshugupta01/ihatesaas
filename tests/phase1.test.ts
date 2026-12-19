@@ -5,14 +5,25 @@ import path from 'node:path';
 import { Hono } from 'hono';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  isLikelyPlaceholderUrl,
+  stripSurroundingQuotes,
+} from '../packages/cli/src/adapters/utils.js';
+import {
+  assertSupportedNodeVersion,
+  canWriteToDirectory,
   extractCreatedDatabaseId,
   extractDatabaseIdFromJson,
   extractDeployedUrl,
   extractDeployedUrlFromOutputFile,
+  findFreePort,
+  formatNextStepCommands,
   injectDatabaseId,
   isPlaceholderDatabaseId,
+  isSupportedNodeVersion,
   parseDevVarsContent,
   parseWranglerTomlContent,
+  prepareSpawn,
+  quoteShellPath,
 } from '../packages/cli/src/commands/wrangler.js';
 import {
   calculateSavings,
@@ -398,5 +409,57 @@ describe('wrangler helpers', () => {
         })}\n`,
       ),
     ).toBe('https://ihatesaas-linktree.demo-sub.workers.dev');
+  });
+
+  it('handles cross-platform spawning, Node version checks, paths, and ports', async () => {
+    expect(prepareSpawn('npm', ['install', '--no-audit'], 'win32')).toEqual({
+      command: 'npm.cmd',
+      args: ['install', '--no-audit'],
+      shell: true,
+    });
+    expect(prepareSpawn('C:\\my app\\node_modules\\.bin\\wrangler.cmd', ['dev'], 'win32')).toEqual({
+      command: '"C:\\my app\\node_modules\\.bin\\wrangler.cmd"',
+      args: ['dev'],
+      shell: true,
+    });
+    expect(prepareSpawn('/usr/local/bin/wrangler', ['dev'], 'darwin')).toEqual({
+      command: '/usr/local/bin/wrangler',
+      args: ['dev'],
+      shell: false,
+    });
+
+    expect(isSupportedNodeVersion('20.20.2')).toBe(false);
+    expect(isSupportedNodeVersion('22.18.9')).toBe(false);
+    expect(isSupportedNodeVersion('22.19.0')).toBe(true);
+    expect(isSupportedNodeVersion('24.21.0')).toBe(true);
+    expect(() => assertSupportedNodeVersion('20.20.2')).toThrow(/22\.19\.0/);
+
+    expect(stripSurroundingQuotes('  "C:\\Users\\me\\export.csv"  ')).toBe(
+      'C:\\Users\\me\\export.csv',
+    );
+    expect(stripSurroundingQuotes("'/tmp/my export.json'")).toBe('/tmp/my export.json');
+
+    expect(isLikelyPlaceholderUrl('https://meet.google.com/abc-defg-hij')).toBe(true);
+    expect(isLikelyPlaceholderUrl('https://calendar.google.com/calendar/ical/.../basic.ics')).toBe(
+      true,
+    );
+    expect(isLikelyPlaceholderUrl('https://meet.google.com/xyz-uvwx-rst')).toBe(false);
+
+    expect(quoteShellPath('ihatesaas-calendly')).toBe('ihatesaas-calendly');
+    expect(quoteShellPath('my app')).toBe('"my app"');
+    const nextLines = formatNextStepCommands('/tmp', '/tmp/my app/ihatesaas-calendly', 'dev');
+    expect(nextLines).toEqual([
+      `cd "${path.join('my app', 'ihatesaas-calendly')}"`,
+      'npx ihatesaas dev',
+      'npx ihatesaas deploy',
+    ]);
+    expect(nextLines.every((line) => !line.includes('&&'))).toBe(true);
+
+    const tempDir = await makeTempDir('ihatesaas-write-');
+    expect(await canWriteToDirectory(path.join(tempDir, 'nested', 'app'))).toBe(true);
+
+    const port = await findFreePort(8787);
+    expect(Number.isInteger(port)).toBe(true);
+    expect(port).toBeGreaterThan(0);
   });
 });

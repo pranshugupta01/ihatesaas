@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { cancel, intro, isCancel, password, select, text } from '@clack/prompts';
 import pc from 'picocolors';
 import {
@@ -6,7 +9,7 @@ import {
   type TargetId,
   type ThemeName,
 } from '../adapters/types.js';
-import { sanitizeHttpUrl } from '../adapters/utils.js';
+import { sanitizeHttpUrl, stripSurroundingQuotes } from '../adapters/utils.js';
 import {
   generateAdminPath,
   normalizeAdminPath,
@@ -16,11 +19,41 @@ import {
 import { runDeployCommand } from './deploy.js';
 import { runDevCommand } from './dev.js';
 import { runEscapeCommand } from './escape.js';
+import { canWriteToDirectory } from './wrangler.js';
 
 export async function runWizardCommand(): Promise<void> {
   intro(
     `${pc.bold(pc.green('ihatesaas'))} ${pc.dim('— Replace paid SaaS with $0/mo Cloudflare Workers + D1')}`,
   );
+
+  let baseDir = process.cwd();
+  if (!(await canWriteToDirectory(baseDir))) {
+    const suggestedDir = path.join(os.homedir(), 'ihatesaas-apps');
+    console.log(
+      pc.yellow(
+        `! Current folder (${baseDir}) is not writable. Let's pick another folder before setup starts.`,
+      ),
+    );
+    const chosenDir = await text({
+      message: 'Where should we save your app folder?',
+      placeholder: suggestedDir,
+      defaultValue: suggestedDir,
+      validate: (val) => {
+        const cleaned = stripSurroundingQuotes(val);
+        return cleaned.length === 0 ? 'Please enter a writable folder path.' : undefined;
+      },
+    });
+    if (isCancel(chosenDir)) {
+      cancel('Cancelled.');
+      return;
+    }
+    baseDir = path.resolve(stripSurroundingQuotes(chosenDir));
+    if (!(await canWriteToDirectory(baseDir))) {
+      throw new Error(
+        `Cannot write to "${baseDir}". Choose a writable folder (for example your Documents or Desktop folder).`,
+      );
+    }
+  }
 
   const target = await select<TargetId>({
     message: 'Which SaaS tool do you want to replace?',
@@ -86,15 +119,20 @@ export async function runWizardCommand(): Promise<void> {
     }
     if (sourceMode === 'file') {
       const chosenFile = await text({
-        message: 'Path to your exported .csv or .json file',
+        message: 'Path to your exported .csv or .json file (quotes are fine)',
         placeholder: `./${target}-export.csv`,
-        validate: (v) => (v.trim().length === 0 ? 'File path is required.' : undefined),
+        validate: (v) => {
+          const cleaned = stripSurroundingQuotes(v);
+          if (cleaned.length === 0) return 'File path is required.';
+          if (!existsSync(cleaned)) return `File not found: ${cleaned}`;
+          return undefined;
+        },
       });
       if (isCancel(chosenFile)) {
         cancel('Cancelled.');
         return;
       }
-      filePath = chosenFile.trim();
+      filePath = stripSurroundingQuotes(chosenFile);
     }
   }
 
@@ -271,6 +309,7 @@ export async function runWizardCommand(): Promise<void> {
   }
 
   const result = await runEscapeCommand(target, {
+    out: path.join(baseDir, `ihatesaas-${target}`),
     fresh: setupMode === 'fresh',
     demo: setupMode === 'demo',
     file: filePath,
@@ -296,7 +335,7 @@ export async function runWizardCommand(): Promise<void> {
       {
         value: 'dev',
         label: 'Preview locally first',
-        hint: 'Starts local D1 + Wrangler on http://localhost:8787',
+        hint: 'Starts a local-only preview server on your computer',
       },
       {
         value: 'exit',

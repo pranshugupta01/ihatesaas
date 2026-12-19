@@ -16,8 +16,9 @@ import {
 } from '../adapters/types.js';
 import { typeformAdapter } from '../adapters/typeform.js';
 import { uptimerobotAdapter } from '../adapters/uptimerobot.js';
-import { AdapterUserCancelledError } from '../adapters/utils.js';
+import { AdapterUserCancelledError, stripSurroundingQuotes } from '../adapters/utils.js';
 import { hydrateProject, type NotificationConfig } from '../scaffold/hydrate.js';
+import { assertWritableDirectory, formatNextStepCommands } from './wrangler.js';
 
 export interface EscapeCommandOptions {
   out?: string;
@@ -74,7 +75,9 @@ export async function runEscapeCommand(
   const adapter = getAdapter(rawTarget);
   const meta = TARGETS[rawTarget];
   const outDir = path.resolve(options.out ?? `./ihatesaas-${rawTarget}`);
-  const filePath = options.csv ?? options.file;
+  await assertWritableDirectory(outDir);
+  const rawFilePath = options.csv ?? options.file;
+  const filePath = rawFilePath ? stripSurroundingQuotes(rawFilePath) : undefined;
   const warnings: string[] = [];
   const infos: string[] = [];
 
@@ -141,12 +144,11 @@ export async function runEscapeCommand(
   console.log(pc.dim(`  Admin path:     /${result.adminPath}`));
   console.log(`  Admin password: ${pc.bold(result.adminToken)} ${pc.dim('(saved in .dev.vars)')}`);
   console.log('');
-  const relDir = path.relative(process.cwd(), result.outDir);
-  const cdTarget =
-    !relDir ? '.' : relDir.startsWith('..') ? result.outDir : relDir;
-  console.log(pc.bold('Next steps:'));
-  console.log(`  ${pc.cyan(`cd ${cdTarget} && npx ihatesaas dev`)}`);
-  console.log(`  ${pc.cyan('npx ihatesaas deploy')}`);
+  console.log('');
+  console.log(pc.bold('Next steps (run one line at a time):'));
+  for (const line of formatNextStepCommands(process.cwd(), result.outDir, 'dev')) {
+    console.log(`  ${pc.cyan(line)}`);
+  }
   outro('Zero AI dependencies. 100% yours.');
   return {
     outDir: result.outDir,

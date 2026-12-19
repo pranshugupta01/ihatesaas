@@ -8,6 +8,7 @@ import {
 import type { AdapterInput, EscapeAdapter, ThemeName } from './types.js';
 import {
   fetchWithFriendlyErrors,
+  isLikelyPlaceholderUrl,
   parseCsvFile,
   promptOptionalText,
   promptPasswordToken,
@@ -367,6 +368,10 @@ export const calendlyAdapter: EscapeAdapter<CalendlyData> = {
         const safe = sanitizeHttpUrl(enteredMeetingUrl);
         if (!safe) {
           input.onWarn?.('Skipped invalid meeting URL; set it anytime in Admin -> Host Settings.');
+        } else if (isLikelyPlaceholderUrl(safe)) {
+          input.onWarn?.(
+            'Skipped placeholder meeting URL; replace it with your real Google Meet or Zoom link in Admin -> Host Settings.',
+          );
         } else {
           validMeetingUrl = safe;
         }
@@ -381,6 +386,10 @@ export const calendlyAdapter: EscapeAdapter<CalendlyData> = {
         const safe = sanitizeHttpUrl(enteredIcal);
         if (!safe) {
           input.onWarn?.('Skipped invalid .ics URL; configure ICAL_URL later if needed.');
+        } else if (isLikelyPlaceholderUrl(safe)) {
+          input.onWarn?.(
+            'Skipped placeholder .ics URL; copy your real secret iCal address from Google Calendar Settings.',
+          );
         } else {
           validIcal = safe;
         }
@@ -415,6 +424,10 @@ export const calendlyAdapter: EscapeAdapter<CalendlyData> = {
         const safe = sanitizeHttpUrl(enteredIcal);
         if (!safe) {
           input.onWarn?.('Ignored invalid .ics URL (must start with http:// or https://).');
+        } else if (isLikelyPlaceholderUrl(safe)) {
+          input.onWarn?.(
+            'Skipped placeholder .ics URL; copy your real secret iCal address from Google Calendar Settings.',
+          );
         } else {
           icalUrl = safe;
         }

@@ -82,10 +82,34 @@ export async function fetchWithFriendlyErrors(
   return response;
 }
 
+export function stripSurroundingQuotes(raw: string): string {
+  const trimmed = raw.trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+export function isLikelyPlaceholderUrl(raw: string): boolean {
+  const lower = raw.trim().toLowerCase();
+  return (
+    lower.includes('abc-defg-hij') ||
+    lower.includes('...') ||
+    lower.includes('<your-') ||
+    lower.includes('/your-') ||
+    lower.includes('example.com/')
+  );
+}
+
 export async function parseCsvFile(
   filePath: string,
 ): Promise<Array<Record<string, string>>> {
-  const raw = await readFile(filePath, 'utf8');
+  const normalizedPath = stripSurroundingQuotes(filePath);
+  const raw = await readFile(normalizedPath, 'utf8');
   return parseCsvSync(raw, {
     columns: true,
     skip_empty_lines: true,
