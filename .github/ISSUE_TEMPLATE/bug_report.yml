@@ -1,0 +1,47 @@
+name: Bug Report
+description: Report broken behavior in the CLI or any deployed template.
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - CLI wizard / escape / dev / deploy
+        - Linktree (links)
+        - Typeform (forms)
+        - Bitly (go)
+        - UptimeRobot (status)
+        - Calendly (cal)
+        - Receipt / docs
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: e.g. ihatesaas 0.1.1, Node 24.x, macOS 15
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `npx ihatesaas`
+        2. Select ...
+        3. See error ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs (redact all tokens & URLs)
+      description: Never paste API keys, `ADMIN_TOKEN`, `ADMIN_PATH`, `.dev.vars`, or webhook URLs.
+      render: shell

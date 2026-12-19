@@ -1,0 +1,40 @@
+name: Feature Request
+description: Suggest an improvement that fits single-owner, $0/mo Cloudflare Workers + D1 apps.
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - CLI wizard / escape / dev / deploy
+        - Linktree (links)
+        - Typeform (forms)
+        - Bitly (go)
+        - UptimeRobot (status)
+        - Calendly (cal)
+        - Themes / UI
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What paid workflow or friction does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+    validations:
+      required: true
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope check
+      options:
+        - label: Works with zero AI / LLM dependencies
+          required: true
+        - label: Fits single-owner personal software on Cloudflare Free Tier ($0/mo)
+          required: true
