@@ -227,7 +227,13 @@ export async function hydrateProject(options: HydrateOptions): Promise<HydrateRe
   const templateDir = path.join(templatesRoot, options.target);
   const sharedDir = path.join(templatesRoot, '_shared');
   const outDir = path.resolve(options.outDir);
-  const databaseName = `ihatesaas-${options.target}`;
+  const resolvedWorkerName = normalizeWorkerName(
+    options.workerName ?? TARGETS[options.target].defaultWorkerName,
+  );
+  const databaseName =
+    resolvedWorkerName === TARGETS[options.target].defaultWorkerName
+      ? `ihatesaas-${options.target}`
+      : `ihatesaas-${options.target}-${resolvedWorkerName}`;
 
   if (!existsSync(sharedDir)) {
     throw new Error(`Shared template directory missing: ${sharedDir}`);

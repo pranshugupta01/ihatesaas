@@ -211,6 +211,7 @@ export async function extractCalendlyFromCsv(
   filePath: string,
   theme: ThemeName,
   icalUrl?: string,
+  onInfo?: (msg: string) => void,
 ): Promise<CalendlyData> {
   const rows = await parseCsvFile(filePath);
   if (rows.length === 0) {
@@ -219,6 +220,7 @@ export async function extractCalendlyFromCsv(
 
   const eventMap = new Map<string, CalendlyEventTypeRecord>();
   const bookings: CalendlyBookingRecord[] = [];
+  let skippedCanceled = 0;
   let timezone = 'UTC';
 
   rows.forEach((row, idx) => {
@@ -240,14 +242,28 @@ export async function extractCalendlyFromCsv(
       });
     }
 
-    if (row['Invitee Time Zone']) {
-      timezone = row['Invitee Time Zone'];
+    const hostTz = row['Host Time Zone'] || row.host_timezone;
+    if (hostTz && hostTz.trim()) {
+      timezone = hostTz.trim();
     }
 
-    const canceled = (row.Canceled || row.status || '').toLowerCase() === 'true';
+    const statusVal = (row.Canceled || row.canceled || row.status || row.Status || '')
+      .trim()
+      .toLowerCase();
+    const canceled =
+      statusVal === 'true' ||
+      statusVal === 'yes' ||
+      statusVal === '1' ||
+      statusVal === 'canceled' ||
+      statusVal === 'cancelled';
+    if (canceled) {
+      skippedCanceled += 1;
+      return;
+    }
+
     const rawStart = row['Start Date & Time'] || row.start_utc || '';
     const startDate = rawStart ? new Date(rawStart) : null;
-    if (startDate && !Number.isNaN(startDate.getTime()) && !canceled) {
+    if (startDate && !Number.isNaN(startDate.getTime())) {
       const rawEnd = row['End Date & Time'] || row.end_utc || '';
       const parsedEnd = rawEnd ? new Date(rawEnd) : null;
       const endDate =
@@ -268,6 +284,9 @@ export async function extractCalendlyFromCsv(
     }
   });
 
+  if (skippedCanceled > 0) {
+    onInfo?.(`Skipped ${skippedCanceled} canceled booking(s) from Calendly CSV.`);
+  }
   return {
     host: {
       name: rows[0]?.['User Name'] || 'Calendar Host',
@@ -405,7 +424,7 @@ export const calendlyAdapter: EscapeAdapter<CalendlyData> = {
     }
 
     if (input.filePath) {
-      return extractCalendlyFromCsv(input.filePath, input.theme, icalUrl);
+      return extractCalendlyFromCsv(input.filePath, input.theme, icalUrl, input.onInfo);
     }
 
     const token =

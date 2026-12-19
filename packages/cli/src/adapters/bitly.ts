@@ -123,38 +123,73 @@ export async function extractBitlyFromCsv(
   const links: BitlyLinkRecord[] = [];
   const customDomains = new Set<string>();
 
+  const getField = (row: Record<string, string>, aliases: string[]): string => {
+    const normalized = new Map<string, string>();
+    for (const [k, v] of Object.entries(row)) {
+      normalized.set(k.trim().toLowerCase(), v);
+    }
+    for (const alias of aliases) {
+      const val = normalized.get(alias.toLowerCase());
+      if (val && val.trim().length > 0) return val.trim();
+    }
+    return '';
+  };
+
   for (const row of rows) {
-    const rawLong =
-      row.long_url || row.Long_URL || row.url || row.URL || row.destination || '';
+    const rawLong = getField(row, [
+      'long_url',
+      'long url',
+      'url',
+      'destination',
+      'destination url',
+      'destination_url',
+      'target url',
+      'target_url',
+      'original url',
+      'original_url',
+    ]);
     const safeUrl = sanitizeHttpUrl(rawLong);
     if (!safeUrl) {
       onWarn?.(`Skipped Bitly row with invalid destination URL: "${rawLong}"`);
       continue;
     }
 
-    const rawShort =
-      row.slug ||
-      row.back_half ||
-      row.custom_bitlink ||
-      row.bitlink ||
-      row.short_url ||
-      '';
+    const rawShort = getField(row, [
+      'slug',
+      'back_half',
+      'back-half',
+      'custom_bitlink',
+      'custom bitlink',
+      'bitlink',
+      'short_url',
+      'short url',
+      'short_link',
+      'short link',
+    ]);
     if (rawShort.includes('.') && !rawShort.includes('bit.ly')) {
       const host = rawShort.replace(/^https?:\/\//i, '').split('/')[0];
       if (host) customDomains.add(host);
     }
 
+    const rowTitle = getField(row, ['title', 'name', 'label']);
     const candidateSlug = rawShort
       ? extractSlugFromBitlink(rawShort)
-      : slugify(row.title || 'link', 'link');
+      : slugify(rowTitle || 'link', 'link');
     const slug = allocateUniqueSlug(candidateSlug, used, onWarn);
 
     links.push({
       slug,
       longUrl: safeUrl,
-      title: row.title || row.Title || null,
-      createdAt: row.created_at || row['Created At'] || new Date().toISOString(),
+      title: rowTitle || null,
+      createdAt: getField(row, ['created_at', 'created at', 'date']) || new Date().toISOString(),
     });
+  }
+
+  if (links.length === 0) {
+    const columns = Object.keys(rows[0]!).join(', ');
+    throw new Error(
+      `No valid Bitly links found in "${filePath}". Detected columns: [${columns}]. Include a destination URL column (e.g. "long_url" or "Destination URL") and an optional short link column (e.g. "bitlink" or "Short link").`,
+    );
   }
 
   return { links, customDomains: [...customDomains] };

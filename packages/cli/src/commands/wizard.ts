@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { rename } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { cancel, intro, isCancel, password, select, text } from '@clack/prompts';
@@ -69,6 +70,70 @@ export async function runWizardCommand(): Promise<void> {
   if (isCancel(target)) {
     cancel('Cancelled.');
     return;
+  }
+
+  let outDir = path.join(baseDir, `ihatesaas-${target}`);
+  let allowOverwrite = false;
+  if (existsSync(path.join(outDir, 'wrangler.toml'))) {
+    let suffix = 2;
+    while (existsSync(path.join(baseDir, `ihatesaas-${target}-${suffix}`))) {
+      suffix += 1;
+    }
+    const altDir = path.join(baseDir, `ihatesaas-${target}-${suffix}`);
+    const existingAction = await select<'open' | 'new-folder' | 'backup' | 'cancel'>({
+      message: `An existing project was found at ${outDir}. What should we do?`,
+      options: [
+        {
+          value: 'open',
+          label: 'Use existing project',
+          hint: 'Skip setup and jump to preview / deploy',
+        },
+        {
+          value: 'new-folder',
+          label: `Create a new folder (${path.basename(altDir)})`,
+          hint: 'Keeps your existing project untouched',
+        },
+        {
+          value: 'backup',
+          label: 'Back up existing folder and recreate',
+          hint: 'Renames old folder to .backup-<timestamp>',
+        },
+        {
+          value: 'cancel',
+          label: 'Cancel',
+        },
+      ],
+    });
+    if (isCancel(existingAction) || existingAction === 'cancel') {
+      cancel('Cancelled.');
+      return;
+    }
+    if (existingAction === 'open') {
+      const openAction = await select<'dev' | 'deploy' | 'exit'>({
+        message: 'What would you like to do with the existing project?',
+        options: [
+          { value: 'dev', label: 'Preview locally' },
+          { value: 'deploy', label: 'Deploy to Cloudflare Workers' },
+          { value: 'exit', label: 'Cancel' },
+        ],
+      });
+      if (isCancel(openAction) || openAction === 'exit') return;
+      if (openAction === 'deploy') {
+        await runDeployCommand(outDir);
+      } else {
+        await runDevCommand(outDir);
+      }
+      return;
+    }
+    if (existingAction === 'new-folder') {
+      outDir = altDir;
+    } else if (existingAction === 'backup') {
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      const backupDir = `${outDir}.backup-${stamp}`;
+      await rename(outDir, backupDir);
+      console.log(pc.dim(`  Backed up previous folder to ${backupDir}`));
+      allowOverwrite = true;
+    }
   }
 
   const setupMode = await select<'migrate' | 'fresh' | 'demo'>({
@@ -309,7 +374,8 @@ export async function runWizardCommand(): Promise<void> {
   }
 
   const result = await runEscapeCommand(target, {
-    out: path.join(baseDir, `ihatesaas-${target}`),
+    out: outDir,
+    allowOverwrite,
     fresh: setupMode === 'fresh',
     demo: setupMode === 'demo',
     file: filePath,

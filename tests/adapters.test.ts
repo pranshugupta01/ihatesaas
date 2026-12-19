@@ -233,6 +233,27 @@ describe('Bitly adapter', () => {
       outDir: '/tmp/out',
     });
     expect(demoData.links.length).toBeGreaterThanOrEqual(3);
+
+    const tmp = await makeTempDir('ihatesaas-bitly-csv-');
+    const aliasCsv = path.join(tmp, 'alias.csv');
+    await writeFile(
+      aliasCsv,
+      'Short link,Destination URL,Title\nhttps://bit.ly/launch,https://example.org/launch,Launch\n',
+    );
+    const aliasData = await bitlyAdapter.extract({
+      filePath: aliasCsv,
+      theme: 'midnight-dark',
+      outDir: '/tmp/out',
+    });
+    expect(aliasData.links).toHaveLength(1);
+    expect(aliasData.links[0]!.slug).toBe('launch');
+    expect(aliasData.links[0]!.longUrl).toBe('https://example.org/launch');
+
+    const badCsv = path.join(tmp, 'bad.csv');
+    await writeFile(badCsv, 'Foo,Bar\n1,2\n');
+    await expect(
+      bitlyAdapter.extract({ filePath: badCsv, theme: 'midnight-dark', outDir: '/tmp/out' }),
+    ).rejects.toThrow(/Detected columns: \[Foo, Bar\]/);
   });
 });
 
@@ -358,5 +379,25 @@ describe('Calendly adapter', () => {
     });
     expect(demoData.eventTypes.length).toBeGreaterThanOrEqual(2);
     expect(demoData.availabilityRules).toHaveLength(5);
+
+    const tmp = await makeTempDir('ihatesaas-cal-csv-');
+    const statusCsv = path.join(tmp, 'status.csv');
+    await writeFile(
+      statusCsv,
+      'Event Type Name,Invitee Name,Invitee Email,Invitee Time Zone,Start Date & Time,status\n' +
+        'Intro Call,Guest A,a@example.com,America/New_York,2027-01-10T10:00:00Z,canceled\n' +
+        'Intro Call,Guest B,b@example.com,Europe/London,2027-01-11T10:00:00Z,active\n',
+    );
+    const infos: string[] = [];
+    const parsed = await calendlyAdapter.extract({
+      filePath: statusCsv,
+      theme: 'midnight-dark',
+      outDir: '/tmp/out',
+      onInfo: (msg) => infos.push(msg),
+    });
+    expect(parsed.host.timezone).toBe('UTC');
+    expect(parsed.bookings).toHaveLength(1);
+    expect(parsed.bookings[0]!.guestName).toBe('Guest B');
+    expect(infos.some((m) => m.includes('Skipped 1 canceled booking'))).toBe(true);
   });
 });
