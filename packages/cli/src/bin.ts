@@ -20,7 +20,7 @@ program
   .description(
     'Escape paid SaaS subscriptions by migrating your data into self-hosted Cloudflare Workers + D1 micro-apps.',
   )
-  .version('0.1.4')
+  .version('0.1.5')
   .action(async () => {
     await runWizardCommand();
   });
