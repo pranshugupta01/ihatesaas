@@ -7,7 +7,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Hono v4](https://img.shields.io/badge/Hono-v4-E36002?style=flat-square&logo=hono&logoColor=white)](https://hono.dev/)
 [![Cloudflare Workers + D1](https://img.shields.io/badge/Cloudflare-Workers%20%2B%20D1-F38020?style=flat-square&logo=cloudflare&logoColor=white)](https://developers.cloudflare.com/workers/)
-[![Node >= 20](https://img.shields.io/badge/Node-%3E%3D%2020-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Node >= 22.19](https://img.shields.io/badge/Node-%3E%3D%2022.19-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Zero AI Keys](https://img.shields.io/badge/AI%20API%20Keys-0%20Required-22C55E?style=flat-square)](#core-principles)
 
 [![GitHub Sponsors](https://img.shields.io/badge/GitHub%20Sponsors-pranshugupta01-EA4AAA?style=flat-square&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/pranshugupta01)
@@ -62,7 +62,7 @@ Every escape kit ships its own crisp, mobile-first UI rendered server-side with 
       <img src="docs/assets/uptimerobot.png" alt="UptimeRobot replacement Status Page UI" width="100%" />
       <br /><br />
       <strong>UptimeRobot → <code>status.yourdomain.com</code></strong><br />
-      <sub>1-minute Cron checks (up to 40 URLs), 90-day uptime bars, and transition alerts.</sub>
+      <sub>5-minute Cron checks (up to 40 URLs), 90-day uptime bars, and transition alerts.</sub>
     </td>
     <td width="50%" valign="top">
       <img src="docs/assets/calendly.png" alt="Calendly replacement booking UI" width="100%" />
@@ -102,7 +102,9 @@ Every escape kit ships its own crisp, mobile-first UI rendered server-side with 
 
 ---
 
-## 60-Second Interactive Setup
+## Quick Start
+
+Requires **Node 24 LTS** (`>= 22.19`) from [nodejs.org](https://nodejs.org/en/download). On Windows PowerShell, use `npx.cmd ihatesaas` if `npx` is blocked.
 
 Run **one interactive command** with zero flags to pick your tool, start fresh or migrate your existing data, choose a theme, set your admin path, and deploy:
 
@@ -139,7 +141,7 @@ npx ihatesaas receipt --svg ./kill-receipt.svg
 | **`linktree`** | $7–$35/mo | Public `linktr.ee/<handle>` URL (no login) | Bio profile, local avatar download (`public/avatar.*`), ordered link cards, `/go/:id` D1 click tracking, private profile/link editor & theme switcher | Commerce shops, affiliate payouts, team workspaces |
 | **`typeform`** | $39–$79/mo | Typeform Personal Access Token or `--csv` | Full-screen 1-question keyboard flow (`Enter`, `Shift+Enter`, `A–Z`, `Y/N`, `1–5`), server validation, unlimited D1 responses, CSV export, alerts | Complex branching calculators, CRM sync, Stripe payments |
 | **`bitly`** | $10–$35/mo | Bitly v4 Access Token or `--csv` | Instant `302` redirects, custom slugs, ISO 18004 SVG QR codes (`/:slug/qr.svg`), country/referrer D1 analytics, private link manager | Branded campaign workspaces, bulk SMS |
-| **`uptimerobot`** | $9–$35/mo | UptimeRobot API key or `--file` (`.json`/`.csv`) | 1-min Cloudflare Cron Trigger parallel HTTP checks (up to 40 URLs), 90-day Status Page & auto-pruned logs, `/api/status.json`, transition-only alerts | Multi-region probes, phone/SMS calls, TCP sockets |
+| **`uptimerobot`** | $9–$35/mo | UptimeRobot API key or `--file` (`.json`/`.csv`) | 5-min Cloudflare Cron Trigger parallel HTTP checks (up to 40 URLs), 90-day Status Page & auto-pruned logs, `/api/status.json`, transition-only alerts | Multi-region probes, phone/SMS calls, TCP sockets |
 | **`calendly`** | $10–$12/mo | Calendly v2 Token or `--csv` (+ optional `.ics`) | Unlimited 1-on-1 event types, host settings, weekly hours, timezone picker + `12h`/`24h` toggle, zero-OAuth `.ics` busy-slot check, `409` double-book guard, `.ics` + Google Cal | Round-robin team routing, paid bookings, Zoom API |
 
 ---
@@ -191,7 +193,7 @@ All 5 templates are engineered to fit comfortably inside Cloudflare's free limit
 
 * **Zero AI / LLM API Keys:** Everything runs deterministically — no OpenAI, Anthropic, or Gemini keys are ever needed to extract, seed, or host.
 * **Single-Owner Personal Software:** No multi-tenant organizations, Stripe billing, RBAC, or SAML. Admin routes are mounted on a custom `ADMIN_PATH` (default `/admin` only when unset; `/admin` returns `404` when configured) and protected by `ADMIN_TOKEN` (custom password or generated 32-char token, checked via constant-time Bearer header or `HttpOnly; SameSite=Lax` cookie with `Origin` + `Sec-Fetch-Site` CSRF guards).
-* **Strict Secret Hygiene:** SaaS API tokens stay in memory during extraction only and are never written to `migrations/0002_seed.sql` or `wrangler.toml`. Private `ADMIN_TOKEN`, `ADMIN_PATH`, `ICAL_URL`, and notification keys live in `.dev.vars` (`0600`, gitignored) locally and Cloudflare Worker Secrets in production.
+* **Strict Secret Hygiene:** SaaS API tokens stay in memory during extraction only and are never written to `migrations/0002_seed.sql` or `wrangler.toml`. Private `ADMIN_TOKEN`, `ADMIN_PATH`, `ICAL_URL`, and notification keys live in `.dev.vars` (`0600`, gitignored) locally and Cloudflare Worker Secrets in production. Keep generated project folders private since `0002_seed.sql` may contain imported user data.
 * **SQL Injection & Open-Redirect Defense:** Seed generation escapes quotes and control characters deterministically (`sql-escape.ts`), every runtime D1 query uses `.bind(...)`, and all redirect/link URLs are validated strictly for `http:` / `https:` schemes.
 
 ---
@@ -250,7 +252,7 @@ ihatesaas/
 │   ├── linktree/       # Hono + D1 bio-link Worker
 │   ├── typeform/       # Hono + D1 conversational keyboard-flow Worker
 │   ├── bitly/          # Hono + D1 short-link & ISO 18004 SVG QR Worker
-│   ├── uptimerobot/    # Hono + D1 1-min Cron monitor & 90-day Status Page Worker
+│   ├── uptimerobot/    # Hono + D1 5-min Cron monitor & 90-day Status Page Worker
 │   └── calendly/       # Hono + D1 booking, slot calculator & RFC 5545 .ics Worker
 └── tests/              # Offline anonymized fixtures, node:sqlite D1 shim, unit & template suites
 ```
