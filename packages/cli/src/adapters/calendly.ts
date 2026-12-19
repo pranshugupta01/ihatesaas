@@ -1,4 +1,4 @@
-import { isCancel, text } from '@clack/prompts';
+import { isCancel, select, text } from '@clack/prompts';
 import { z } from 'zod';
 import {
   sqlBool,
@@ -17,6 +17,23 @@ import {
   sanitizeHttpUrl,
   slugify,
 } from './utils.js';
+
+const COMMON_TIMEZONES: Array<{ value: string; label: string }> = [
+  { value: 'Asia/Kolkata', label: 'India (IST · UTC+5:30)' },
+  { value: 'UTC', label: 'UTC (GMT+0)' },
+  { value: 'America/New_York', label: 'US Eastern (New York)' },
+  { value: 'America/Chicago', label: 'US Central (Chicago)' },
+  { value: 'America/Denver', label: 'US Mountain (Denver)' },
+  { value: 'America/Los_Angeles', label: 'US Pacific (Los Angeles)' },
+  { value: 'America/Toronto', label: 'Canada Eastern (Toronto)' },
+  { value: 'America/Sao_Paulo', label: 'Brazil (São Paulo)' },
+  { value: 'Europe/London', label: 'UK (London)' },
+  { value: 'Europe/Berlin', label: 'Central Europe (Berlin)' },
+  { value: 'Asia/Dubai', label: 'Dubai (GST · UTC+4)' },
+  { value: 'Asia/Singapore', label: 'Singapore (SGT · UTC+8)' },
+  { value: 'Asia/Tokyo', label: 'Japan (JST · UTC+9)' },
+  { value: 'Australia/Sydney', label: 'Australia (Sydney)' },
+];
 
 function isValidTimeZone(raw: string): boolean {
   const trimmed = raw.trim();
@@ -389,23 +406,48 @@ export const calendlyAdapter: EscapeAdapter<CalendlyData> = {
         placeholder: 'Your Name',
         defaultValue: 'Calendar Host',
       });
-      const enteredTz = await text({
-        message: 'Your timezone (IANA name, e.g. Asia/Kolkata, America/New_York, UTC)',
-        placeholder: detectedTz,
-        defaultValue: detectedTz,
-        validate: (val) => {
-          const trimmed = val.trim();
-          if (!trimmed) return undefined;
-          if (!isValidTimeZone(trimmed)) {
-            return `Invalid timezone "${trimmed}". Use an IANA name like Asia/Kolkata, America/New_York, Europe/London, or UTC.`;
-          }
-          return undefined;
-        },
+      const tzOptions = [
+        ...(COMMON_TIMEZONES.some((t) => t.value === detectedTz)
+          ? [
+              {
+                value: detectedTz,
+                label: `${COMMON_TIMEZONES.find((t) => t.value === detectedTz)!.label} (detected)`,
+              },
+              ...COMMON_TIMEZONES.filter((t) => t.value !== detectedTz),
+            ]
+          : [
+              { value: detectedTz, label: `${detectedTz} (detected)` },
+              ...COMMON_TIMEZONES,
+            ]),
+        { value: '__other__', label: 'Other (enter timezone manually)' },
+      ];
+      const pickedTz = await select<string>({
+        message: 'Your timezone',
+        options: tzOptions,
       });
-      if (isCancel(enteredTz)) {
+      if (isCancel(pickedTz)) {
         throw new AdapterUserCancelledError();
       }
-      const timezone = normalizeTimeZone(enteredTz, detectedTz);
+      let timezone = pickedTz;
+      if (pickedTz === '__other__') {
+        const enteredTz = await text({
+          message: 'Enter IANA timezone (e.g. Asia/Kolkata, America/New_York, UTC)',
+          placeholder: detectedTz,
+          defaultValue: detectedTz,
+          validate: (val) => {
+            const trimmed = val.trim();
+            if (!trimmed) return undefined;
+            if (!isValidTimeZone(trimmed)) {
+              return `Invalid timezone "${trimmed}". Use a valid name like Asia/Kolkata, America/New_York, or UTC.`;
+            }
+            return undefined;
+          },
+        });
+        if (isCancel(enteredTz)) {
+          throw new AdapterUserCancelledError();
+        }
+        timezone = normalizeTimeZone(enteredTz, detectedTz);
+      }
       const eventTitle = await promptOptionalText({
         message: 'First meeting type title',
         placeholder: '30-Min Intro Call',

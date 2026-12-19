@@ -12,6 +12,23 @@ export interface AvailableSlot {
   endUtc: string;
 }
 
+export const COMMON_TIMEZONES: Array<{ value: string; label: string }> = [
+  { value: 'Asia/Kolkata', label: 'India (IST · UTC+5:30)' },
+  { value: 'UTC', label: 'UTC (GMT+0)' },
+  { value: 'America/New_York', label: 'US Eastern (New York)' },
+  { value: 'America/Chicago', label: 'US Central (Chicago)' },
+  { value: 'America/Denver', label: 'US Mountain (Denver)' },
+  { value: 'America/Los_Angeles', label: 'US Pacific (Los Angeles)' },
+  { value: 'America/Toronto', label: 'Canada Eastern (Toronto)' },
+  { value: 'America/Sao_Paulo', label: 'Brazil (São Paulo)' },
+  { value: 'Europe/London', label: 'UK (London)' },
+  { value: 'Europe/Berlin', label: 'Central Europe (Berlin)' },
+  { value: 'Asia/Dubai', label: 'Dubai (GST · UTC+4)' },
+  { value: 'Asia/Singapore', label: 'Singapore (SGT · UTC+8)' },
+  { value: 'Asia/Tokyo', label: 'Japan (JST · UTC+9)' },
+  { value: 'Australia/Sydney', label: 'Australia (Sydney)' },
+];
+
 export function isValidTimeZone(raw: string): boolean {
   const trimmed = raw.trim();
   if (!trimmed) return false;

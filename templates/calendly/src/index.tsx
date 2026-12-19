@@ -14,6 +14,7 @@ import {
   type BusyInterval,
 } from './ics.js';
 import {
+  COMMON_TIMEZONES,
   computeAvailableSlots,
   getMonthRangeUtc,
   isValidTimeZone,
@@ -152,8 +153,17 @@ mountAdminArea(
                     <input id="host-name" name="name" type="text" class="input" value={host.name} required />
                   </div>
                   <div>
-                    <label class="label" for="host-tz">Timezone (IANA)</label>
-                    <input id="host-tz" name="timezone" type="text" class="input mono" value={host.timezone} placeholder="Asia/Kolkata" required />
+                    <label class="label" for="host-tz">Timezone</label>
+                    <select id="host-tz" name="timezone" class="select">
+                      {!COMMON_TIMEZONES.some((tz) => tz.value === host.timezone) ? (
+                        <option value={host.timezone} selected>{host.timezone}</option>
+                      ) : null}
+                      {COMMON_TIMEZONES.map((tz) => (
+                        <option key={tz.value} value={tz.value} selected={host.timezone === tz.value}>
+                          {tz.label}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div>
                     <label class="label" for="host-meet">Default Meeting Link</label>
@@ -1011,15 +1021,15 @@ app.get('/:slug', async (c) => {
             if (visitorTz === 'Asia/Calcutta') visitorTz = 'Asia/Kolkata';
             let use24h = false;
 
-            const tzOptions = (typeof Intl.supportedValuesOf === 'function')
-              ? Intl.supportedValuesOf('timeZone')
-              : ['UTC', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Europe/London', 'Europe/Berlin', 'Asia/Kolkata', 'Asia/Tokyo', 'Australia/Sydney'];
-            if (!tzOptions.includes(visitorTz)) tzOptions.unshift(visitorTz);
+            const tzOptions = ${JSON.stringify(COMMON_TIMEZONES).replace(/</g, '\\u003c')};
+            if (!tzOptions.some((t) => t.value === visitorTz)) {
+              tzOptions.unshift({ value: visitorTz, label: visitorTz + ' (Detected)' });
+            }
             for (const tz of tzOptions) {
               const opt = document.createElement('option');
-              opt.value = tz;
-              opt.textContent = tz;
-              if (tz === visitorTz) opt.selected = true;
+              opt.value = tz.value;
+              opt.textContent = tz.label;
+              if (tz.value === visitorTz) opt.selected = true;
               tzSelect.appendChild(opt);
             }
 
