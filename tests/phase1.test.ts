@@ -8,6 +8,7 @@ import {
   isLikelyPlaceholderUrl,
   stripSurroundingQuotes,
 } from '../packages/cli/src/adapters/utils.js';
+import { getPreferredDevPort } from '../packages/cli/src/commands/dev.js';
 import {
   assertSupportedNodeVersion,
   canWriteToDirectory,
@@ -474,5 +475,15 @@ describe('wrangler helpers', () => {
     const port = await findFreePort(8787);
     expect(Number.isInteger(port)).toBe(true);
     expect(port).toBeGreaterThan(0);
+
+    const toolPorts = [
+      getPreferredDevPort('linktree'),
+      getPreferredDevPort('typeform'),
+      getPreferredDevPort('bitly'),
+      getPreferredDevPort('uptimerobot'),
+      getPreferredDevPort('calendly'),
+    ];
+    expect(new Set(toolPorts).size).toBe(5);
+    expect(getPreferredDevPort(null)).toBe(8787);
   });
 });

@@ -1,5 +1,6 @@
 import { isCancel, select } from '@clack/prompts';
 import pc from 'picocolors';
+import type { TargetId } from '../adapters/types.js';
 import { runDeployCommand } from './deploy.js';
 import {
   ensureProjectDependencies,
@@ -11,6 +12,18 @@ import {
   runCommandCapture,
   runCommandInteractive,
 } from './wrangler.js';
+
+const PREFERRED_PORTS: Record<TargetId, number> = {
+  linktree: 8787,
+  typeform: 8788,
+  bitly: 8789,
+  uptimerobot: 8790,
+  calendly: 8791,
+};
+
+export function getPreferredDevPort(target: TargetId | null): number {
+  return target ? PREFERRED_PORTS[target] : 8787;
+}
 
 export async function runDevCommand(
   dirArg = '.',
@@ -36,10 +49,14 @@ export async function runDevCommand(
 
   const devVars = await loadDevVars(project.dir);
   const adminSlug = (devVars.ADMIN_PATH || 'admin').replace(/^\/+/, '');
-  const port = await findFreePort(8787);
+  const preferredPort = getPreferredDevPort(project.target);
+  const port = await findFreePort(preferredPort);
+  const inspectorPort = await findFreePort(9229 + (port - 8787));
 
-  if (port !== 8787) {
-    console.log(pc.yellow(`Port 8787 is already in use — starting local preview on port ${port}.`));
+  if (port !== preferredPort) {
+    console.log(
+      pc.yellow(`Port ${preferredPort} is already in use — starting local preview on port ${port}.`),
+    );
   }
 
   console.log('');
@@ -52,12 +69,27 @@ export async function runDevCommand(
   console.log(
     pc.dim('  Note: Changes made in this local preview stay on your computer until production data import is run.'),
   );
-  console.log(pc.dim('  Press x or Ctrl+C when you are ready to stop the preview.'));
+  console.log(
+    pc.dim(
+      process.platform === 'win32'
+        ? '  Press x to stop cleanly (Ctrl+C can leave workerd running on Windows).'
+        : '  Press x or Ctrl+C when you are ready to stop the preview.',
+    ),
+  );
   console.log('');
 
   const exitCode = await runCommandInteractive(
     wrangler.command,
-    [...wrangler.baseArgs, 'dev', '--port', String(port)],
+    [
+      ...wrangler.baseArgs,
+      'dev',
+      '--ip',
+      '127.0.0.1',
+      '--port',
+      String(port),
+      '--inspector-port',
+      String(inspectorPort),
+    ],
     project.dir,
   );
   if (exitCode !== 0 && exitCode !== 130) {
