@@ -65,7 +65,7 @@ describe('shared url validator', () => {
     expect(isSafeHttpUrl('data:text/html,<script>alert(1)</script>')).toBe(false);
     expect(isSafeHttpUrl('vbscript:msgbox(1)')).toBe(false);
     expect(isSafeHttpUrl('not-a-url')).toBe(false);
-    expect(normalizeSafeHttpUrl('  https://ihate.in  ')).toBe('https://ihate.in/');
+    expect(normalizeSafeHttpUrl('  https://example.com  ')).toBe('https://example.com/');
     expect(() => assertSafeHttpUrl('javascript:void(0)')).toThrow();
   });
 });
@@ -268,7 +268,7 @@ describe('receipt store and renderer', () => {
 
     const svg = renderSvgReceipt(entries);
     expect(svg).toContain('width="1200" height="675"');
-    expect(svg).toContain('saas.ihate.in');
+    expect(svg).toContain('npx ihatesaas');
     expect(svg).toContain('$576.00/yr saved');
     expect(svg).not.toContain('<script>');
     expect(svg).toContain('&lt;script&gt;');

@@ -80,7 +80,7 @@ export function renderAsciiReceipt(entries: ReceiptEntry[]): string {
     ),
   );
   lines.push(sep);
-  lines.push(row('saas.ihate.in — Zero AI dependencies. 100% yours.'));
+  lines.push(row('Zero AI dependencies. 100% yours.'));
   lines.push(bot);
 
   return lines.join('\n');
@@ -131,7 +131,7 @@ export function renderSvgReceipt(entries: ReceiptEntry[]): string {
   <text x="88" y="146" fill="#F8FAFC" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="38" font-weight="800">ihatesaas</text>
   <text x="1112" y="102" text-anchor="end" fill="#94A3B8" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="16">${escapeXml(dateLabel)}</text>
   <rect x="932" y="118" width="180" height="34" rx="8" fill="#0F172A" stroke="#334155" />
-  <text x="1022" y="140" text-anchor="middle" fill="#F8FAFC" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="16" font-weight="600">saas.ihate.in</text>
+  <text x="1022" y="140" text-anchor="middle" fill="#F8FAFC" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="16" font-weight="600">npx ihatesaas</text>
 
   <line x1="88" y1="180" x2="1112" y2="180" stroke="#334155" stroke-width="1.5" />
   <text x="88" y="216" fill="#94A3B8" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="14" font-weight="700">SUBSCRIPTION</text>
