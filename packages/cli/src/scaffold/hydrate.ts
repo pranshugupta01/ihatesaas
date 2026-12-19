@@ -324,6 +324,10 @@ export async function hydrateProject(options: HydrateOptions): Promise<HydrateRe
     '.dev.vars',
   ];
 
+  if (options.target === 'linktree') {
+    await mkdir(path.join(outDir, 'public'), { recursive: true });
+  }
+
   if (options.assets && options.assets.length > 0) {
     for (const asset of options.assets) {
       const targetPath = resolveSafeChildPath(outDir, asset.relativePath);

@@ -355,6 +355,7 @@ describe('hydrateProject', () => {
       templatesRoot,
     });
     expect(secondRes.databaseName).toBe('ihatesaas-linktree-my-second-bio');
+    expect(existsSync(path.join(secondOutDir, 'public'))).toBe(true);
     const secondToml = await readFile(path.join(secondOutDir, 'wrangler.toml'), 'utf8');
     expect(secondToml).toContain('database_name = "ihatesaas-linktree-my-second-bio"');
 
@@ -429,13 +430,13 @@ describe('wrangler helpers', () => {
 
   it('handles cross-platform spawning, Node version checks, paths, and ports', async () => {
     expect(prepareSpawn('npm', ['install', '--no-audit'], 'win32')).toEqual({
-      command: 'npm.cmd',
-      args: ['install', '--no-audit'],
+      command: 'npm.cmd install --no-audit',
+      args: [],
       shell: true,
     });
     expect(prepareSpawn('C:\\my app\\node_modules\\.bin\\wrangler.cmd', ['dev'], 'win32')).toEqual({
-      command: '"C:\\my app\\node_modules\\.bin\\wrangler.cmd"',
-      args: ['dev'],
+      command: '"C:\\my app\\node_modules\\.bin\\wrangler.cmd" dev',
+      args: [],
       shell: true,
     });
     expect(prepareSpawn('/usr/local/bin/wrangler', ['dev'], 'darwin')).toEqual({

@@ -5,6 +5,7 @@ import { runDeployCommand } from './deploy.js';
 import {
   assertRuntimeEnvironment,
   ensureProjectDependencies,
+  ensureRequiredAssetsDir,
   findFreePort,
   formatNextStepCommands,
   loadDevVars,
@@ -32,6 +33,7 @@ export async function runDevCommand(
 ): Promise<void> {
   const project = await loadWranglerProject(dirArg);
   await assertRuntimeEnvironment();
+  await ensureRequiredAssetsDir(project);
   await ensureProjectDependencies(project.dir);
   const wrangler = resolveWranglerBin(project.dir);
 
