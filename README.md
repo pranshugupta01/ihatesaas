@@ -10,6 +10,9 @@
 [![Node >= 20](https://img.shields.io/badge/Node-%3E%3D%2020-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Zero AI Keys](https://img.shields.io/badge/AI%20API%20Keys-0%20Required-22C55E?style=flat-square)](#core-principles)
 
+[![GitHub Sponsors](https://img.shields.io/badge/GitHub%20Sponsors-pranshugupta01-EA4AAA?style=flat-square&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/pranshugupta01)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-pranshugupta-FFDD00?style=flat-square&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/pranshugupta)
+
 <br />
 
 ```bash
