@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -119,11 +119,21 @@ export function prepareSpawn(
   }
   const normalizedCommand =
     command === 'npm' ? 'npm.cmd' : command === 'npx' ? 'npx.cmd' : command;
+  const fullCommand = [quoteWinArg(normalizedCommand), ...args.map(quoteWinArg)].join(' ');
   return {
-    command: quoteWinArg(normalizedCommand),
-    args: args.map(quoteWinArg),
+    command: fullCommand,
+    args: [],
     shell: true,
   };
+}
+
+export async function ensureRequiredAssetsDir(project: WranglerProjectConfig): Promise<void> {
+  if (project.target === 'linktree') {
+    const publicDir = path.join(project.dir, 'public');
+    if (!existsSync(publicDir)) {
+      await mkdir(publicDir, { recursive: true });
+    }
+  }
 }
 
 export function quoteShellPath(targetPath: string): string {
