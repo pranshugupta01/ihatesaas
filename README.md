@@ -45,7 +45,7 @@ Every escape kit ships its own crisp, mobile-first UI rendered server-side with 
       <img src="docs/assets/linktree.png" alt="Linktree replacement UI" width="100%" />
       <br /><br />
       <strong>Linktree → <code>links.yourdomain.com</code></strong><br />
-      <sub>Bio profile, local avatar asset, click tracking in D1, and <code>/admin</code> editor.</sub>
+      <sub>Bio profile, local avatar asset, click tracking in D1, and private profile/link editor.</sub>
     </td>
     <td width="50%" valign="top">
       <img src="docs/assets/typeform.png" alt="Typeform replacement UI" width="100%" />
@@ -133,11 +133,11 @@ npx ihatesaas receipt --svg ./kill-receipt.svg
 
 | Target | Replaces | Extraction Method | Core Features Shipped (The 20% That Matters) | Intentionally Cut |
 | :--- | :--- | :--- | :--- | :--- |
-| **`linktree`** | $7–$35/mo | Public `linktr.ee/<handle>` URL (no login) | Bio profile, local avatar download (`public/avatar.*`), ordered link cards, `/go/:id` D1 click tracking, `/admin` editor & theme switcher | Commerce shops, affiliate payouts, team workspaces |
+| **`linktree`** | $7–$35/mo | Public `linktr.ee/<handle>` URL (no login) | Bio profile, local avatar download (`public/avatar.*`), ordered link cards, `/go/:id` D1 click tracking, private profile/link editor & theme switcher | Commerce shops, affiliate payouts, team workspaces |
 | **`typeform`** | $39–$79/mo | Typeform Personal Access Token or `--csv` | Full-screen 1-question keyboard flow (`Enter`, `Shift+Enter`, `A–Z`, `Y/N`, `1–5`), server validation, unlimited D1 responses, CSV export, alerts | Complex branching calculators, CRM sync, Stripe payments |
-| **`bitly`** | $10–$35/mo | Bitly v4 Access Token or `--csv` | Instant `302` redirects, custom slugs, ISO 18004 SVG QR codes (`/:slug/qr.svg`), country/referrer D1 analytics, `/admin` | Branded campaign workspaces, bulk SMS |
+| **`bitly`** | $10–$35/mo | Bitly v4 Access Token or `--csv` | Instant `302` redirects, custom slugs, ISO 18004 SVG QR codes (`/:slug/qr.svg`), country/referrer D1 analytics, private link manager | Branded campaign workspaces, bulk SMS |
 | **`uptimerobot`** | $9–$35/mo | UptimeRobot API key or `--file` (`.json`/`.csv`) | 1-min Cloudflare Cron Trigger parallel HTTP checks (up to 40 URLs), 90-day Status Page & auto-pruned logs, `/api/status.json`, transition-only alerts | Multi-region probes, phone/SMS calls, TCP sockets |
-| **`calendly`** | $10–$12/mo | Calendly v2 Token or `--csv` (+ optional `.ics`) | Unlimited 1-on-1 event types, weekly hours, browser TZ conversion, zero-OAuth `.ics` `RRULE` busy-slot check, `409` double-book guard, `.ics` + Google Cal | Round-robin team routing, paid bookings, Zoom API |
+| **`calendly`** | $10–$12/mo | Calendly v2 Token or `--csv` (+ optional `.ics`) | Unlimited 1-on-1 event types, host settings, weekly hours, timezone picker + `12h`/`24h` toggle, zero-OAuth `.ics` busy-slot check, `409` double-book guard, `.ics` + Google Cal | Round-robin team routing, paid bookings, Zoom API |
 
 ---
 
@@ -187,8 +187,8 @@ All 5 templates are engineered to fit comfortably inside Cloudflare's free limit
 ## Core Principles & Security
 
 * **Zero AI / LLM API Keys:** Everything runs deterministically — no OpenAI, Anthropic, or Gemini keys are ever needed to extract, seed, or host.
-* **Single-Owner Personal Software:** No multi-tenant organizations, Stripe billing, RBAC, or SAML. Admin routes (`/admin`, `/api/admin/*`) are protected by a single randomly generated 32-character `ADMIN_TOKEN` (Bearer header or `HttpOnly; SameSite=Lax` cookie checked via constant-time comparison).
-* **Strict Secret Hygiene:** SaaS API tokens stay in memory during extraction only and are never written to `migrations/0002_seed.sql` or `wrangler.toml`. Private `ADMIN_TOKEN`, `ICAL_URL`, and notification keys live in `.dev.vars` (gitignored) locally and Cloudflare Worker Secrets in production.
+* **Single-Owner Personal Software:** No multi-tenant organizations, Stripe billing, RBAC, or SAML. Admin routes are mounted on a custom `ADMIN_PATH` (default `/admin` only when unset; `/admin` returns `404` when configured) and protected by `ADMIN_TOKEN` (custom password or generated 32-char token, checked via constant-time Bearer header or `HttpOnly; SameSite=Lax` cookie with `Origin` + `Sec-Fetch-Site` CSRF guards).
+* **Strict Secret Hygiene:** SaaS API tokens stay in memory during extraction only and are never written to `migrations/0002_seed.sql` or `wrangler.toml`. Private `ADMIN_TOKEN`, `ADMIN_PATH`, `ICAL_URL`, and notification keys live in `.dev.vars` (`0600`, gitignored) locally and Cloudflare Worker Secrets in production.
 * **SQL Injection & Open-Redirect Defense:** Seed generation escapes quotes and control characters deterministically (`sql-escape.ts`), every runtime D1 query uses `.bind(...)`, and all redirect/link URLs are validated strictly for `http:` / `https:` schemes.
 
 ---
