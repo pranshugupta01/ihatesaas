@@ -12,6 +12,24 @@ export interface AvailableSlot {
   endUtc: string;
 }
 
+export function isValidTimeZone(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: trimmed });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function normalizeTimeZone(raw: string | null | undefined, fallback = 'UTC'): string {
+  const trimmed = raw?.trim() ?? '';
+  if (!trimmed) return fallback;
+  if (trimmed === 'Asia/Calcutta') return 'Asia/Kolkata';
+  return isValidTimeZone(trimmed) ? trimmed : fallback;
+}
+
 function parseHm(hm: string): { hour: number; minute: number } | null {
   const m = hm.trim().match(/^(\d{1,2}):(\d{2})$/);
   if (!m) return null;
@@ -44,6 +62,7 @@ export function computeAvailableSlots(input: {
 }): AvailableSlot[] {
   const { daysInMonth } = getMonthRangeUtc(input.year, input.month);
   const nowMs = input.nowMs ?? Date.now();
+  const hostTimezone = normalizeTimeZone(input.hostTimezone);
   const durationMs = Math.max(5, input.durationMin) * 60 * 1000;
   const slots: AvailableSlot[] = [];
   const seenStartUtc = new Set<string>();
@@ -67,7 +86,7 @@ export function computeAvailableSlots(input: {
         startHm.hour,
         startHm.minute,
         0,
-        input.hostTimezone,
+        hostTimezone,
       );
       const windowEndMs = zonedDateTimeToUtcMs(
         input.year,
@@ -76,7 +95,7 @@ export function computeAvailableSlots(input: {
         endHm.hour,
         endHm.minute,
         0,
-        input.hostTimezone,
+        hostTimezone,
       );
 
       for (

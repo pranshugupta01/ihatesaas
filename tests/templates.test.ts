@@ -10,7 +10,7 @@ import bitlyApp from '../templates/bitly/src/index.js';
 import { renderQrSvg } from '../templates/bitly/src/qr.js';
 import { parseIcsBusyBlocks } from '../templates/calendly/src/ics.js';
 import calendlyApp from '../templates/calendly/src/index.js';
-import { computeAvailableSlots } from '../templates/calendly/src/slots.js';
+import { computeAvailableSlots, isValidTimeZone, normalizeTimeZone } from '../templates/calendly/src/slots.js';
 import linktreeApp from '../templates/linktree/src/index.js';
 import typeformApp from '../templates/typeform/src/index.js';
 import uptimerobotWorker, {
@@ -555,6 +555,55 @@ describe('templates/calendly', () => {
     const badEmailJson = (await badEmailRes.json()) as { error: string };
     expect(badEmailJson.error).toContain('valid email address');
     expect(badEmailJson.error).not.toContain('guestEmail');
+
+    // Timezone validation & self-healing for invalid stored host timezone
+    expect(isValidTimeZone('asia')).toBe(false);
+    expect(isValidTimeZone('Asia/Kolkata')).toBe(true);
+    expect(normalizeTimeZone('asia')).toBe('UTC');
+    expect(normalizeTimeZone('Asia/Calcutta')).toBe('Asia/Kolkata');
+
+    const badTzRes = await calendlyApp.request(
+      '/api/admin/host',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${ADMIN_TOKEN}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ timezone: 'asia' }),
+      },
+      env,
+    );
+    expect(badTzRes.status).toBe(400);
+
+    await d1.prepare("UPDATE host_profile SET timezone = 'asia' WHERE id = 1").run();
+    const fallbackSlotsRes = await calendlyApp.request(
+      `/api/slots?slug=deep-dive&month=${chosen.startUtc.slice(0, 7)}`,
+      {},
+      env,
+    );
+    expect(fallbackSlotsRes.status).toBe(200);
+    const fallbackSlotsJson = (await fallbackSlotsRes.json()) as {
+      hostTimezone: string;
+      slots: Array<{ startUtc: string }>;
+    };
+    expect(fallbackSlotsJson.hostTimezone).toBe('UTC');
+    const safeSlot = fallbackSlotsJson.slots.find((s) => s.startUtc !== chosen.startUtc)!;
+    const healBookRes = await calendlyApp.request(
+      '/api/book',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          eventSlug: 'deep-dive',
+          guestName: 'Recovered Guest',
+          guestEmail: 'recovered@example.com',
+          startUtc: safeSlot.startUtc,
+        }),
+      },
+      env,
+    );
+    expect(healBookRes.status).toBe(201);
   });
 
   it('deduplicates overlapping availability rules and encodes valid ISO QR format info', async () => {

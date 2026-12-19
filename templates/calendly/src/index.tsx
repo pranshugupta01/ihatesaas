@@ -16,6 +16,8 @@ import {
 import {
   computeAvailableSlots,
   getMonthRangeUtc,
+  isValidTimeZone,
+  normalizeTimeZone,
   type AvailabilityRuleRow,
 } from './slots.js';
 
@@ -62,15 +64,18 @@ async function getHostProfile(db: D1Database): Promise<HostProfileRow> {
   const row = await db
     .prepare('SELECT id, name, timezone, meeting_url, theme FROM host_profile WHERE id = 1')
     .first<HostProfileRow>();
-  return (
-    row ?? {
-      id: 1,
-      name: 'Calendar Host',
-      timezone: 'UTC',
-      meeting_url: null,
-      theme: 'midnight-dark',
-    }
-  );
+  return row
+    ? {
+        ...row,
+        timezone: normalizeTimeZone(row.timezone),
+      }
+    : {
+        id: 1,
+        name: 'Calendar Host',
+        timezone: 'UTC',
+        meeting_url: null,
+        theme: 'midnight-dark',
+      };
 }
 
 mountAdminArea(
@@ -320,12 +325,13 @@ mountAdminArea(
       const rawTz = typeof body.timezone === 'string' ? body.timezone.trim() : '';
       let timezone = current.timezone;
       if (rawTz) {
-        try {
-          new Intl.DateTimeFormat('en-US', { timeZone: rawTz });
-          timezone = rawTz;
-        } catch {
-          timezone = current.timezone;
+        if (!isValidTimeZone(rawTz)) {
+          const msg = `Invalid timezone "${rawTz}". Use an IANA timezone like Asia/Kolkata, America/New_York, Europe/London, or UTC.`;
+          return isJson
+            ? c.json({ error: msg }, 400)
+            : c.redirect(`${base}?error=${encodeURIComponent(msg)}`, 302);
         }
+        timezone = normalizeTimeZone(rawTz);
       }
       const rawUrl = typeof body.meeting_url === 'string' ? body.meeting_url.trim() : '';
       const meetingUrl = rawUrl ? normalizeSafeHttpUrl(rawUrl) : null;
@@ -663,7 +669,7 @@ app.post('/api/book', async (c) => {
   }
 
   const hostDateParts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: host.timezone,
+    timeZone: normalizeTimeZone(host.timezone),
     year: 'numeric',
     month: '2-digit',
   })
