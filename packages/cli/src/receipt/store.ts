@@ -87,3 +87,29 @@ export async function recordDeployment(
   );
   return entries;
 }
+
+export async function removeDeployment(input: {
+  outDir: string;
+}): Promise<{ removed: number; remaining: ReceiptEntry[] }> {
+  const filePath = getHistoryFilePath();
+  const entries = await loadReceiptHistory();
+  if (entries.length === 0) {
+    return { removed: 0, remaining: [] };
+  }
+
+  const targetDir = path.resolve(input.outDir);
+  const remaining = entries.filter(
+    (entry) => !entry.outDir || path.resolve(entry.outDir) !== targetDir,
+  );
+  const removed = entries.length - remaining.length;
+
+  if (removed > 0) {
+    await mkdir(path.dirname(filePath), { recursive: true });
+    await writeFile(
+      filePath,
+      JSON.stringify({ version: 1, entries: remaining }, null, 2) + '\n',
+      'utf8',
+    );
+  }
+  return { removed, remaining };
+}

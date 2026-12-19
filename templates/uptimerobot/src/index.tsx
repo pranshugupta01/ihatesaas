@@ -74,7 +74,7 @@ mountAdminArea(
                 <div>
                   <h1 style="margin:0;font-size:1.25rem;">Uptime Monitor Admin</h1>
                   <div class="muted tnum" style="font-size:0.8125rem;">
-                    {monitors.length} / {MAX_MONITORS} monitors (1-minute Cron trigger)
+                    {monitors.length} / {MAX_MONITORS} monitors (5-minute Cron trigger)
                   </div>
                 </div>
                 <div class="topbar-actions">

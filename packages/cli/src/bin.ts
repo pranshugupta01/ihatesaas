@@ -2,6 +2,7 @@
 import { Command } from 'commander';
 import pc from 'picocolors';
 import { TARGET_IDS, TARGETS } from './adapters/types.js';
+import { runDeleteCommand } from './commands/delete.js';
 import { runDeployCommand } from './commands/deploy.js';
 import { runDevCommand } from './commands/dev.js';
 import { runEscapeCommand, type EscapeCommandOptions } from './commands/escape.js';
@@ -51,6 +52,13 @@ program
   .description('Provision D1, push secrets, deploy to Cloudflare Workers, and log receipt')
   .action(async (dir?: string) => {
     await runDeployCommand(dir);
+  });
+
+program
+  .command('delete [dir]')
+  .description('Delete Cloudflare Worker, D1 database, local folder, and/or Kill Receipt entry')
+  .action(async (dir?: string) => {
+    await runDeleteCommand(dir);
   });
 
 function addEscapeOptions(cmd: Command): Command {

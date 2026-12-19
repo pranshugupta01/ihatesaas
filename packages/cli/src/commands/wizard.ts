@@ -17,6 +17,7 @@ import {
   normalizeWorkerName,
   type NotificationConfig,
 } from '../scaffold/hydrate.js';
+import { runDeleteCommand } from './delete.js';
 import { runDeployCommand } from './deploy.js';
 import { runDevCommand } from './dev.js';
 import { runEscapeCommand } from './escape.js';
@@ -30,7 +31,7 @@ import {
 async function promptExistingProjectAction(project: ExistingProjectInfo): Promise<void> {
   const folder = path.basename(project.dir);
   const label = project.target ? `${TARGETS[project.target].displayName} (${folder})` : folder;
-  const action = await select<'dev' | 'deploy' | 'exit'>({
+  const action = await select<'dev' | 'deploy' | 'delete' | 'exit'>({
     message: `Open ${label} — what would you like to do?`,
     options: [
       {
@@ -48,6 +49,11 @@ async function promptExistingProjectAction(project: ExistingProjectInfo): Promis
           : 'Creates a live public URL anyone can visit',
       },
       {
+        value: 'delete',
+        label: 'Delete app',
+        hint: 'Delete everything or choose Worker, D1, local folder, or receipt',
+      },
+      {
         value: 'exit',
         label: 'Exit',
       },
@@ -56,6 +62,8 @@ async function promptExistingProjectAction(project: ExistingProjectInfo): Promis
   if (isCancel(action) || action === 'exit') return;
   if (action === 'deploy') {
     await runDeployCommand(project.dir);
+  } else if (action === 'delete') {
+    await runDeleteCommand(project.dir);
   } else {
     await runDevCommand(project.dir);
   }
