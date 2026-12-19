@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -292,6 +292,59 @@ export function parseWranglerTomlContent(
     databaseId,
     target,
   };
+}
+
+export interface ExistingProjectInfo extends WranglerProjectConfig {
+  isCurrentDir: boolean;
+  isDeployed: boolean;
+}
+
+export async function discoverExistingProjects(baseDir: string): Promise<ExistingProjectInfo[]> {
+  const resolvedBase = path.resolve(baseDir);
+  const currentToml = path.join(resolvedBase, 'wrangler.toml');
+  if (existsSync(currentToml)) {
+    const content = await readFile(currentToml, 'utf8');
+    const cfg = parseWranglerTomlContent(content, resolvedBase);
+    return [
+      {
+        ...cfg,
+        isCurrentDir: true,
+        isDeployed: !isPlaceholderDatabaseId(cfg.databaseId),
+      },
+    ];
+  }
+
+  let entries;
+  try {
+    entries = await readdir(resolvedBase, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+
+  const projects: ExistingProjectInfo[] = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.name.startsWith('.') || entry.name === 'node_modules') {
+      continue;
+    }
+    const dir = path.join(resolvedBase, entry.name);
+    const tomlPath = path.join(dir, 'wrangler.toml');
+    if (!existsSync(tomlPath)) continue;
+    try {
+      const content = await readFile(tomlPath, 'utf8');
+      const cfg = parseWranglerTomlContent(content, dir);
+      if (cfg.target || entry.name.startsWith('ihatesaas-')) {
+        projects.push({
+          ...cfg,
+          isCurrentDir: false,
+          isDeployed: !isPlaceholderDatabaseId(cfg.databaseId),
+        });
+      }
+    } catch {
+      // Ignore unreadable directories
+    }
+  }
+
+  return projects.sort((a, b) => path.basename(a.dir).localeCompare(path.basename(b.dir)));
 }
 
 export async function loadWranglerProject(
