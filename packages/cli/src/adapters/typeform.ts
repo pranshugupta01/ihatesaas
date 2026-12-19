@@ -237,11 +237,17 @@ export function buildTypeformDemoData(theme: ThemeName): TypeformData {
 export async function extractTypeformFromCsv(
   filePath: string,
   theme: ThemeName,
+  onWarn?: (msg: string) => void,
 ): Promise<TypeformData> {
   const rows = await parseCsvFile(filePath);
   if (rows.length === 0) {
-    throw new Error(`Typeform CSV file "${filePath}" contains no data rows.`);
+    throw new Error(
+      `Typeform CSV file "${filePath}" contains no response rows (header-only exports cannot be imported). Export a CSV with at least one response, use a Typeform API token, or choose "Start fresh".`,
+    );
   }
+  onWarn?.(
+    'CSV import creates a generic form title with optional fields and no choice lists. Review your imported form before sharing it.',
+  );
 
   const headers = Object.keys(rows[0]!).filter(
     (h) => !/^(#|submitted at|token|response_id)$/i.test(h.trim()),
@@ -348,7 +354,7 @@ export const typeformAdapter: EscapeAdapter<TypeformData> = {
     }
 
     if (input.filePath) {
-      return extractTypeformFromCsv(input.filePath, input.theme);
+      return extractTypeformFromCsv(input.filePath, input.theme, input.onWarn);
     }
 
     const token =

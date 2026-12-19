@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { isCancel, select } from '@clack/prompts';
 import pc from 'picocolors';
 import { TARGETS } from '../adapters/types.js';
 import { renderAsciiReceipt } from '../receipt/render.js';
@@ -83,6 +84,37 @@ export async function runDeployCommand(dirArg = '.'): Promise<void> {
   }
 
   if (isPlaceholderDatabaseId(project.databaseId)) {
+    const localStateDir = path.join(project.dir, '.wrangler', 'state');
+    if (existsSync(localStateDir)) {
+      console.log('');
+      console.log(
+        pc.yellow(
+          '! Local preview data detected (.wrangler/state). Edits made in local preview are stored only on this computer and are NOT automatically copied to the new Cloudflare D1 database.',
+        ),
+      );
+      if (process.stdin.isTTY && process.stdout.isTTY) {
+        const previewChoice = await select<'continue' | 'cancel'>({
+          message: 'How would you like to deploy?',
+          options: [
+            {
+              value: 'continue',
+              label: 'Deploy initial setup (migrations/0002_seed.sql)',
+              hint: 'Recommended — you can edit live data in your admin panel afterward',
+            },
+            {
+              value: 'cancel',
+              label: 'Cancel for now',
+              hint: 'Review or export local preview data before deploying',
+            },
+          ],
+        });
+        if (isCancel(previewChoice) || previewChoice === 'cancel') {
+          console.log(pc.dim('Deploy cancelled. No remote resources were created.'));
+          return;
+        }
+      }
+    }
+
     console.log(pc.cyan(`Provisioning D1 database "${project.databaseName}"...`));
     const createRes = await runCommandCapture(
       wrangler.command,
@@ -93,8 +125,36 @@ export async function runDeployCommand(dirArg = '.'): Promise<void> {
     let databaseId = createRes.code === 0 ? extractCreatedDatabaseId(combined) : null;
 
     if (!databaseId && /already exists/i.test(combined)) {
-      databaseId = await findExistingDatabaseId(wrangler, project.dir, project.databaseName);
-      if (databaseId) {
+      const existingId = await findExistingDatabaseId(wrangler, project.dir, project.databaseName);
+      if (existingId) {
+        console.log(
+          pc.yellow(
+            `! A remote D1 database named "${project.databaseName}" (${existingId}) already exists in this Cloudflare account.`,
+          ),
+        );
+        if (process.stdin.isTTY && process.stdout.isTTY) {
+          const reuseChoice = await select<'reuse' | 'cancel'>({
+            message: `Reuse existing database "${project.databaseName}"?`,
+            options: [
+              {
+                value: 'cancel',
+                label: 'Cancel (recommended if this is a different app)',
+                hint: 'Pick a unique Worker name so each app has its own database',
+              },
+              {
+                value: 'reuse',
+                label: `Reuse ${project.databaseName} (${existingId})`,
+                hint: 'Only choose this if it already belongs to this app',
+              },
+            ],
+          });
+          if (isCancel(reuseChoice) || reuseChoice === 'cancel') {
+            throw new Error(
+              `Cancelled before touching existing D1 database "${project.databaseName}". Change "database_name" in wrangler.toml or scaffold with a unique --name.`,
+            );
+          }
+        }
+        databaseId = existingId;
         console.log(pc.dim(`  Reusing existing D1 database (${databaseId})`));
       }
     }
@@ -171,13 +231,46 @@ export async function runDeployCommand(dirArg = '.'): Promise<void> {
     const outputFileText = existsSync(tempOutputFile)
       ? await readFile(tempOutputFile, 'utf8').catch(() => '')
       : '';
-    const deployedUrl =
-      extractDeployedUrlFromOutputFile(outputFileText) ?? `https://${project.name}.workers.dev`;
+    const deployedUrl = extractDeployedUrlFromOutputFile(outputFileText);
     const adminSlug = (devVars.ADMIN_PATH || 'admin').replace(/^\/+/, '');
+    if (!deployedUrl) {
+      console.log(
+        pc.yellow(
+          '✓ Deploy finished, but could not verify the exact workers.dev URL from Wrangler output.',
+        ),
+      );
+      console.log(
+        pc.dim(
+          '  Copy your live URL shown above (including your account subdomain), then open /' +
+            adminSlug +
+            ' to manage your app.',
+        ),
+      );
+      if (devVars.ADMIN_TOKEN) {
+        console.log(`  Admin password: ${pc.bold(devVars.ADMIN_TOKEN)}`);
+      }
+      return;
+    }
+
     console.log(pc.green(`✓ Deployed live at ${pc.bold(deployedUrl)}`));
     console.log(`  Admin URL:      ${pc.bold(`${deployedUrl}/${adminSlug}`)}`);
     if (devVars.ADMIN_TOKEN) {
       console.log(`  Admin password: ${pc.bold(devVars.ADMIN_TOKEN)}`);
+    }
+
+    try {
+      const checkRes = await fetch(deployedUrl, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(6000),
+      });
+      console.log(pc.dim(`  Live check: HTTP ${checkRes.status} (${deployedUrl})`));
+    } catch {
+      console.log(
+        pc.dim(
+          '  Note: DNS for a brand-new workers.dev subdomain can take 1-2 minutes to respond.',
+        ),
+      );
     }
 
     if (project.target) {

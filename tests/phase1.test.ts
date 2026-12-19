@@ -342,6 +342,19 @@ describe('hydrateProject', () => {
       'crons = ["* * * * *"]',
     );
 
+    const secondOutDir = await makeTempDir('ihatesaas-out2-');
+    const secondRes = await hydrateProject({
+      target: 'linktree',
+      workerName: 'my-second-bio',
+      outDir: secondOutDir,
+      theme: 'midnight-dark',
+      seedSql: '-- seed',
+      templatesRoot,
+    });
+    expect(secondRes.databaseName).toBe('ihatesaas-linktree-my-second-bio');
+    const secondToml = await readFile(path.join(secondOutDir, 'wrangler.toml'), 'utf8');
+    expect(secondToml).toContain('database_name = "ihatesaas-linktree-my-second-bio"');
+
     await expect(
       hydrateProject({
         target: 'linktree',

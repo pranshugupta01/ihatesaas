@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { cancel, intro, outro } from '@clack/prompts';
 import pc from 'picocolors';
@@ -31,6 +32,7 @@ export interface EscapeCommandOptions {
   file?: string;
   demo?: boolean;
   fresh?: boolean;
+  allowOverwrite?: boolean;
 }
 
 export interface EscapeCommandResult {
@@ -76,6 +78,11 @@ export async function runEscapeCommand(
   const meta = TARGETS[rawTarget];
   const outDir = path.resolve(options.out ?? `./ihatesaas-${rawTarget}`);
   await assertWritableDirectory(outDir);
+  if (!options.allowOverwrite && existsSync(path.join(outDir, 'wrangler.toml'))) {
+    throw new Error(
+      `Existing project detected at "${outDir}". Move/back it up first or pass --out <new-folder> so your existing config and seed data are not overwritten.`,
+    );
+  }
   const rawFilePath = options.csv ?? options.file;
   const filePath = rawFilePath ? stripSurroundingQuotes(rawFilePath) : undefined;
   const warnings: string[] = [];
